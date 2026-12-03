@@ -1,0 +1,8 @@
+package-as: SuffixSniper
+
+ignore:
+  - spec
+  - .github
+  - .luacheckrc
+  - README.md
+  - CHANGELOG.md

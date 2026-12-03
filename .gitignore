@@ -1,0 +1,5 @@
+.release/
+.luarocks/
+lua_modules/
+*.zip
+.DS_Store

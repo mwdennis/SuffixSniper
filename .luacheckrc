@@ -1,0 +1,21 @@
+std = "lua51"
+max_line_length = false
+exclude_files = { ".release/", ".luarocks/", "lua_modules/" }
+ignore = {
+  "212", -- unused argument
+}
+
+globals = {
+  "SuffixSniperDB",
+  "SLASH_SUFFIXSNIPER1", "SLASH_SUFFIXSNIPER2", "SlashCmdList",
+}
+
+read_globals = {
+  "AuctionHouseFrame", "Auctionator", "TSM_API",
+  "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
+  "CreateFrame", "GameTooltip", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
+  "GetMoneyString", "GetServerTime", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
+  "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "wipe",
+}
+
+files["spec/"] = { std = "+busted" }

@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Suffix Sniper
+## Notes: Finds underpriced premium-suffix greens (of the Monkey, of the Tiger, ...) using Auctionator full scans and TradeSkillMaster prices.
+## Author: Men with Fancy Hats
+## Version: @project-version@
+## OptionalDeps: Auctionator, TradeSkillMaster
+## SavedVariables: SuffixSniperDB
+## IconTexture: Interface\Icons\INV_Misc_Coin_02
+
+Logic.lua
+Core.lua
+Pricing.lua
+Scanner.lua
+Buyer.lua
+UI.lua
