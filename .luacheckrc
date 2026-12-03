@@ -7,11 +7,12 @@ ignore = {
 
 globals = {
   "SuffixSniperDB",
+  "AuctionHouseFrame", -- we attach our panel to it as a display-mode frame
   "SLASH_SUFFIXSNIPER1", "SLASH_SUFFIXSNIPER2", "SlashCmdList",
 }
 
 read_globals = {
-  "AuctionHouseFrame", "Auctionator", "TSM_API",
+  "Auctionator", "TSM_API",
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
   "CreateFrame", "GameTooltip", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
   "GetMoneyString", "GetServerTime", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
