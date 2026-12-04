@@ -119,14 +119,12 @@ local function CreateMainFrame()
 
   local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
   bg:SetAllPoints()
-  bg:SetColorTexture(0.04, 0.04, 0.05, 0.95)
+  bg:SetColorTexture(0.04, 0.04, 0.05, 1)
 
-  frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  frame.title:SetPoint("TOPLEFT", 12, -10)
-  frame.title:SetText("Suffix Sniper")
-
+  -- The window title says "Suffix Sniper" while our tab is open; this line sits right
+  -- of the character portrait, which overlaps the panel's top-left corner.
   frame.sources = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  frame.sources:SetPoint("LEFT", frame.title, "RIGHT", 16, 0)
+  frame.sources:SetPoint("TOPLEFT", 64, -12)
 
   -- Column headers (click to sort)
   local x = 0
@@ -182,7 +180,7 @@ local function CreateMainFrame()
 
   -- Hide our panel whenever Blizzard (or Auctionator) switches to another tab.
   hooksecurefunc(ah, "SetDisplayMode", function(_, mode)
-    if mode ~= DISPLAY_MODE then frame:Hide() end
+    if mode ~= DISPLAY_MODE then UI.HidePanel() end
   end)
 end
 
@@ -351,8 +349,42 @@ local function FitRow()
   UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
 end
 
+-- Tab highlighting. Blizzard only updates the tabs in AuctionHouseFrame.Tabs, and other
+-- addons (Waylaid) keep their own highlight, so we set every tab's look ourselves.
+local function SetTabSelected(t, selected)
+  pcall(selected and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, t)
+end
+
+function UI.ShowPanel()
+  local ah = AuctionHouseFrame
+  pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
+  pcall(PanelTemplates_SetTab, ah, tab:GetID())
+  for _, t in ipairs(BottomTabs(ah)) do SetTabSelected(t, false) end
+  SetTabSelected(tab, true)
+  pcall(ah.SetTitle, ah, "Suffix Sniper")
+  frame:Show()
+end
+
+function UI.HidePanel()
+  if frame then frame:Hide() end
+  if tab then SetTabSelected(tab, false) end
+end
+
+-- Clicking any other tab in the row (including other addons' tabs, which don't go through
+-- SetDisplayMode) closes our panel and un-highlights our tab.
+local hookedTabs = {}
+local function HookRowTabs()
+  for _, t in ipairs(BottomTabs(AuctionHouseFrame)) do
+    if not hookedTabs[t] then
+      hookedTabs[t] = true
+      t:HookScript("OnClick", function() UI.HidePanel() end)
+    end
+  end
+end
+
 local function PlaceTab()
   AnchorTab()
+  pcall(HookRowTabs)
   local ok, err = pcall(FitRow)
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
 end
@@ -383,13 +415,13 @@ local function CreateTab()
   pcall(PanelTemplates_TabResize, tab, 0)
   table.insert(ah.Tabs, tab)
   pcall(PanelTemplates_SetNumTabs, ah, #ah.Tabs)
-  tab:SetScript("OnClick", function(self)
+  tab:SetScript("OnClick", function()
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
-    pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
-    pcall(PanelTemplates_SetTab, ah, self:GetID())
-    frame:Show()
+    UI.ShowPanel()
   end)
   tab:Show()
+  -- The tab template starts out drawn as selected; show it as a normal tab until clicked.
+  SetTabSelected(tab, false)
   PlaceTab()
 end
 
