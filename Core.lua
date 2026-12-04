@@ -92,6 +92,7 @@ local HELP = {
   "/ssn analyze - re-check the last full scan",
   "/ssn stats - purchases logged so far",
   "/ssn resethistory - clear own price history",
+  "/ssn debug - show why the tab is or isn't appearing",
 }
 
 local function ShowHelp()
@@ -108,7 +109,7 @@ local function ShowHelp()
     HELP[9],
     HELP[10]:format(s.premiumOnly and "premium only" or "all"),
     HELP[11]:format(s.qualities[3] and "on" or "off"),
-    HELP[12], HELP[13], HELP[14],
+    HELP[12], HELP[13], HELP[14], HELP[15],
   }
   for _, l in ipairs(lines) do ns.Print(l) end
 end
@@ -171,6 +172,9 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
   elseif cmd == "blues" then
     s.qualities[3] = not s.qualities[3] or nil
     ns.Print(s.qualities[3] and "Including blue items" or "Greens only")
+  elseif cmd == "debug" then
+    ns.UI.Debug()
+    return
   elseif cmd == "analyze" then
     ns.Scanner.Analyze()
   elseif cmd == "stats" then

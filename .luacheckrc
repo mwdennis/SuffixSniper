@@ -14,7 +14,7 @@ globals = {
 read_globals = {
   "Auctionator", "TSM_API",
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
-  "CreateFrame", "GameTooltip", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
+  "CreateFrame", "GameTooltip", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
   "GetMoneyString", "GetServerTime", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
   "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "wipe",
 }

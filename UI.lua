@@ -186,18 +186,60 @@ local function CreateMainFrame()
   end)
 end
 
+UI.debug = {}
+
+--- The rightmost tab hanging under the auction house window. Other addons (Auctionator,
+--- TSM, Waylaid) add tabs that aren't in AuctionHouseFrame.Tabs, so look at every button
+--- along the bottom edge rather than trusting that list.
+local function RightmostTab(ah)
+  local bottom = ah:GetBottom()
+  if not bottom then return nil end
+  local seen, best, bestRight = {}, nil, nil
+  local candidates = {}
+  for _, t in ipairs(ah.Tabs or {}) do candidates[#candidates + 1] = t end
+  for _, c in ipairs({ ah:GetChildren() }) do candidates[#candidates + 1] = c end
+  for _, c in ipairs(candidates) do
+    if c ~= tab and not seen[c] and c:IsShown() and c:GetObjectType() == "Button" then
+      seen[c] = true
+      local top, right = c:GetTop(), c:GetRight()
+      if top and right and top <= bottom + 10 and top >= bottom - 50 then
+        if not bestRight or right > bestRight then best, bestRight = c, right end
+      end
+    end
+  end
+  return best
+end
+
+local function PlaceTab()
+  local ah = AuctionHouseFrame
+  local anchor = RightmostTab(ah)
+  tab:ClearAllPoints()
+  if anchor then
+    tab:SetPoint("LEFT", anchor, "RIGHT", 3, 0)
+    UI.debug.anchor = anchor:GetName() or (anchor.GetText and anchor:GetText()) or "unnamed button"
+  else
+    tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
+    UI.debug.anchor = "none found (placed at bottom-left)"
+  end
+end
+
 local function CreateTab()
   local ah = AuctionHouseFrame
-  if tab or not ah or not ah.Tabs then return end
+  if tab then return PlaceTab() end
+  ah.Tabs = ah.Tabs or {}
   local id = #ah.Tabs + 1
-  for _, template in ipairs({ "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate" }) do
+  for _, template in ipairs({ "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate", "UIPanelButtonTemplate" }) do
     local ok, t = pcall(CreateFrame, "Button", "SuffixSniperAHTab", ah, template)
-    if ok and t then tab = t break end
+    if ok and t then
+      tab = t
+      UI.debug.template = template
+      break
+    end
   end
-  if not tab then return end
+  if not tab then error("could not create the tab button") end
   tab:SetID(id)
   tab:SetText("Suffix Sniper")
-  tab:SetPoint("LEFT", ah.Tabs[#ah.Tabs], "RIGHT", 3, 0)
+  if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
   table.insert(ah.Tabs, tab)
   pcall(PanelTemplates_SetNumTabs, ah, #ah.Tabs)
@@ -208,15 +250,45 @@ local function CreateTab()
     frame:Show()
   end)
   tab:Show()
+  PlaceTab()
 end
 
-ns.On("AUCTION_HOUSE_SHOW", function()
-  -- Wait a moment so Auctionator's own tabs exist first and ours goes after them.
-  C_Timer.After(0.5, function()
+local function Setup()
+  if not AuctionHouseFrame then
+    UI.debug.error = "AuctionHouseFrame does not exist"
+    return
+  end
+  local ok, err = pcall(function()
     if not frame then CreateMainFrame() end
     CreateTab()
   end)
+  UI.debug.error = (not ok) and tostring(err) or nil
+  if not ok then ns.Print("|cffff4040Could not add the tab:|r", err, "- type /ssn debug and send this to the developer") end
+end
+
+ns.On("AUCTION_HOUSE_SHOW", function()
+  -- Other addons add their tabs when the auction house opens too; place ours after them,
+  -- and again a bit later in case one of them was slow.
+  C_Timer.After(0.5, Setup)
+  C_Timer.After(2, function() if tab then PlaceTab() end end)
 end)
+
+function UI.Debug()
+  local ah = AuctionHouseFrame
+  ns.Print("AuctionHouseFrame:", ah and (ah:IsShown() and "open" or "closed") or "missing")
+  ns.Print("Blizzard tab list size:", ah and ah.Tabs and #ah.Tabs or "none")
+  ns.Print("Tab:", tab and ((tab:IsShown() and "shown" or "hidden") .. ", template " .. tostring(UI.debug.template)) or "not created")
+  if tab then
+    local l, b, w, h = tab:GetRect()
+    ns.Print(("Tab position: x=%s y=%s w=%s h=%s, anchored to %s"):format(
+      tostring(l and math.floor(l)), tostring(b and math.floor(b)), tostring(w and math.floor(w)),
+      tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
+  end
+  ns.Print("Panel:", frame and "created" or "not created")
+  ns.Print("Last error:", UI.debug.error or "none")
+  ns.Print("TSM:", ns.Pricing.HasTSM() and "found" or "not found", " Auctionator:", ns.Pricing.HasAuctionator() and "found" or "not found")
+  ns.Print("Game interface version:", select(4, GetBuildInfo()))
+end
 
 function UI.Open()
   if tab and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
