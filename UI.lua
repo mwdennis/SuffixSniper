@@ -188,35 +188,59 @@ end
 
 UI.debug = {}
 
---- The rightmost tab hanging under the auction house window. Other addons (Auctionator,
---- TSM, Waylaid) add tabs that aren't in AuctionHouseFrame.Tabs, so look at every button
---- along the bottom edge rather than trusting that list.
-local function RightmostTab(ah)
+--- Every tab hanging under the auction house window except ours, sorted left to right.
+--- Other addons (Auctionator, TSM, Waylaid) add tabs that aren't in AuctionHouseFrame.Tabs,
+--- so look at every button along the bottom edge rather than trusting that list.
+local function BottomTabs(ah)
   local bottom = ah:GetBottom()
-  if not bottom then return nil end
-  local seen, best, bestRight = {}, nil, nil
-  local candidates = {}
+  if not bottom then return {} end
+  local seen, tabs, candidates = {}, {}, {}
   for _, t in ipairs(ah.Tabs or {}) do candidates[#candidates + 1] = t end
   for _, c in ipairs({ ah:GetChildren() }) do candidates[#candidates + 1] = c end
   for _, c in ipairs(candidates) do
     if c ~= tab and not seen[c] and c:IsShown() and c:GetObjectType() == "Button" then
       seen[c] = true
-      local top, right = c:GetTop(), c:GetRight()
-      if top and right and top <= bottom + 10 and top >= bottom - 50 then
-        if not bestRight or right > bestRight then best, bestRight = c, right end
+      local top, left = c:GetTop(), c:GetLeft()
+      if top and left and top <= bottom + 10 and top >= bottom - 50 then
+        tabs[#tabs + 1] = c
       end
     end
   end
-  return best
+  table.sort(tabs, function(a, b) return a:GetLeft() < b:GetLeft() end)
+  return tabs
 end
 
+local function TabLabel(t)
+  return t:GetName() or (t.GetText and t:GetText()) or "unnamed button"
+end
+
+--- TradeSkillMaster's "TSM" tab, found by its label or frame name.
+local function IsTSMTab(t)
+  local text = t.GetText and t:GetText()
+  local name = t:GetName()
+  return (text and text:upper():match("^%s*TSM")) or (name and (name:match("TSM") or name:match("TradeSkillMaster")))
+end
+
+--- Our tab goes just left of TSM's tab (TSM's is shifted right to make room).
+--- Without TSM it goes after the rightmost tab.
 local function PlaceTab()
   local ah = AuctionHouseFrame
-  local anchor = RightmostTab(ah)
+  local tabs = BottomTabs(ah)
+  local tsmIndex
+  for i, t in ipairs(tabs) do
+    if IsTSMTab(t) then tsmIndex = i break end
+  end
+
   tab:ClearAllPoints()
-  if anchor then
-    tab:SetPoint("LEFT", anchor, "RIGHT", 3, 0)
-    UI.debug.anchor = anchor:GetName() or (anchor.GetText and anchor:GetText()) or "unnamed button"
+  if tsmIndex and tsmIndex > 1 then
+    local tsm, before = tabs[tsmIndex], tabs[tsmIndex - 1]
+    tab:SetPoint("LEFT", before, "RIGHT", 3, 0)
+    tsm:ClearAllPoints()
+    tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
+    UI.debug.anchor = TabLabel(before) .. " (left of TSM)"
+  elseif #tabs > 0 then
+    tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
+    UI.debug.anchor = TabLabel(tabs[#tabs]) .. " (TSM tab not found)"
   else
     tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
     UI.debug.anchor = "none found (placed at bottom-left)"

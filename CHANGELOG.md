@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.2
+
+- The Suffix Sniper tab now sits just left of the TSM tab (TSM's tab moves right to make room); without TSM it goes after the last tab
+
+## v0.1.1
+
+- Tab no longer hidden under Auctionator's tabs
+- `/ssn debug` shows where the tab is and any setup error
+
 ## v0.1.0 (unreleased)
 
 - Suffix Sniper tab in the auction house window
