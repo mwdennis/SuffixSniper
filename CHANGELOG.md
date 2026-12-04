@@ -1,9 +1,14 @@
 # Changelog
 
+## v0.1.3
+
+- Finds other addons' tabs (Auctionator, Waylaid, TSM) by their position in the tab row, since they aren't attached to the auction house window; `/ssn debug` lists them
+- Skips protected frames while looking for tabs (fixes the "secret boolean value" error)
+- Tab label shortened to "Sniper" (full name on hover); when the tab row is wider than the auction house window, every tab is narrowed to its label plus even padding so the row fits
+
 ## v0.1.2
 
 - The Suffix Sniper tab now sits just left of the TSM tab (TSM's tab moves right to make room); without TSM it goes after the last tab
-- Finds other addons' tabs (Auctionator, Waylaid, TSM) by their position in the tab row, since they aren't attached to the auction house window; `/ssn debug` lists them
 
 ## v0.1.1
 

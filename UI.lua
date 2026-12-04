@@ -198,7 +198,7 @@ local function ScreenLeft(f) local v = f:GetLeft() return v and v * f:GetEffecti
 --- Every visible tab in the auction house's tab row except ours, sorted left to right.
 --- Auctionator, Waylaid and TSM don't parent their tabs to AuctionHouseFrame, so instead of
 --- looking at its children, find every button lined up with Blizzard's own Buy tab.
-local function BottomTabs(ah)
+local function BottomTabs(ah, includeSelf)
   local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
   local refTop = ref and ScreenTop(ref)
   local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
@@ -210,7 +210,7 @@ local function BottomTabs(ah)
   -- Protected frames can hand back "secret" values that addons may not test, and
   -- forbidden frames can't be inspected at all; skip both. pcall catches anything else.
   local function RowLeft(f)
-    if f == tab or (f.IsForbidden and f:IsForbidden()) then return nil end
+    if (f == tab and not includeSelf) or (f.IsForbidden and f:IsForbidden()) then return nil end
     if f:GetObjectType() ~= "Button" then return nil end
     local visible = f:IsVisible()
     if isSecret(visible) or not visible then return nil end
@@ -253,7 +253,7 @@ end
 
 --- Our tab goes just left of TSM's tab (TSM's is shifted right to make room).
 --- Without TSM it goes after the rightmost tab.
-local function PlaceTab()
+local function AnchorTab()
   local ah = AuctionHouseFrame
   local tabs = BottomTabs(ah)
   local labels, tsmIndex = {}, nil
@@ -290,6 +290,67 @@ local function PlaceTab()
   end
 end
 
+local function ScreenRight(f) local v = f:GetRight() return v and v * f:GetEffectiveScale() end
+
+local function TextWidth(t)
+  local fs = t.Text or (t.GetFontString and t:GetFontString())
+  if not fs then return 0 end
+  local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+  return (w or 0) * fs:GetEffectiveScale()
+end
+
+local function SetTabWidth(t, width)
+  if not pcall(PanelTemplates_TabResize, t, 0, width) then t:SetWidth(width) end
+  if t:GetWidth() ~= width then t:SetWidth(width) end
+end
+
+--- If the tab row runs past the auction house window's right edge, narrow every tab to
+--- its label plus an even share of padding (so mostly-empty tabs like Buy and Sell give up
+--- the most room) and chain them left to right with Blizzard's own gap.
+local MIN_PADDING = 16 -- screen pixels around each label, in total
+local function FitRow()
+  local ah = AuctionHouseFrame
+  local tabs = BottomTabs(ah, true)
+  local n = #tabs
+  if n < 2 then return end
+  local ahRight = ScreenRight(ah)
+  local rowLeft = ScreenLeft(tabs[1])
+  local gap = ScreenLeft(tabs[2]) - ScreenRight(tabs[1])
+  gap = math.max(-20, math.min(10, gap))
+  local available = ahRight - rowLeft - 6
+  local rowWidth = ScreenRight(tabs[n]) - rowLeft
+  if rowWidth <= available then
+    UI.debug.fit = ("row fits (%d of %d px)"):format(rowWidth, available)
+    return
+  end
+  local textTotal = 0
+  local text = {}
+  for i, t in ipairs(tabs) do
+    text[i] = TextWidth(t)
+    textTotal = textTotal + text[i]
+  end
+  local padding = (available - textTotal - gap * (n - 1)) / n
+  padding = math.max(MIN_PADDING, padding)
+  for i, t in ipairs(tabs) do
+    local scale = t:GetEffectiveScale()
+    SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
+    if i > 1 then
+      local prev = tabs[i - 1]
+      pcall(function()
+        t:ClearAllPoints()
+        t:SetPoint("LEFT", prev, "RIGHT", gap / scale, 0)
+      end)
+    end
+  end
+  UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
+end
+
+local function PlaceTab()
+  AnchorTab()
+  local ok, err = pcall(FitRow)
+  if not ok then UI.debug.fit = "error: " .. tostring(err) end
+end
+
 local function CreateTab()
   local ah = AuctionHouseFrame
   if tab then return PlaceTab() end
@@ -305,7 +366,13 @@ local function CreateTab()
   end
   if not tab then error("could not create the tab button") end
   tab:SetID(id)
-  tab:SetText("Suffix Sniper")
+  tab:SetText("Sniper")
+  tab:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Suffix Sniper")
+    GameTooltip:Show()
+  end)
+  tab:HookScript("OnLeave", function() GameTooltip:Hide() end)
   if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
   table.insert(ah.Tabs, tab)
@@ -351,6 +418,7 @@ function UI.Debug()
       tostring(l and math.floor(l)), tostring(b and math.floor(b)), tostring(w and math.floor(w)),
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
     ns.Print("Tabs found in the row:", UI.debug.row or "?")
+    ns.Print("Row fit:", UI.debug.fit or "not checked")
   end
   ns.Print("Panel:", frame and "created" or "not created")
   ns.Print("Last error:", UI.debug.error or "none")
