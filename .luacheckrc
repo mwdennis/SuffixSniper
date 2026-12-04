@@ -16,7 +16,7 @@ read_globals = {
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
   "CreateFrame", "EnumerateFrames", "GameTooltip", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
   "GetMoneyString", "GetServerTime", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
-  "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "wipe",
+  "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "issecretvalue", "wipe",
 }
 
 files["spec/"] = { std = "+busted" }

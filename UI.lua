@@ -204,19 +204,37 @@ local function BottomTabs(ah)
   local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
   if not refTop or not ahLeft or not ahRight then return {} end
   local tolerance = 6 * ref:GetEffectiveScale()
-  local tabs = {}
+  local isSecret = issecretvalue or function() return false end
+
+  -- Returns the frame's screen left edge if it sits in the tab row, else nil.
+  -- Protected frames can hand back "secret" values that addons may not test, and
+  -- forbidden frames can't be inspected at all; skip both. pcall catches anything else.
+  local function RowLeft(f)
+    if f == tab or (f.IsForbidden and f:IsForbidden()) then return nil end
+    if f:GetObjectType() ~= "Button" then return nil end
+    local visible = f:IsVisible()
+    if isSecret(visible) or not visible then return nil end
+    local top, left = f:GetTop(), f:GetLeft()
+    local scale = f:GetEffectiveScale()
+    if isSecret(top) or isSecret(left) or isSecret(scale) or not top or not left then return nil end
+    top, left = top * scale, left * scale
+    if math.abs(top - refTop) <= tolerance and left >= ahLeft - 20 and left <= ahRight + 600 then
+      return left
+    end
+    return nil
+  end
+
+  local tabs, lefts = {}, {}
   local f = EnumerateFrames()
   while f do
-    if f ~= tab and f:GetObjectType() == "Button" and f:IsVisible() then
-      local top, left = ScreenTop(f), ScreenLeft(f)
-      if top and left and math.abs(top - refTop) <= tolerance
-          and left >= ahLeft - 20 and left <= ahRight + 600 then
-        tabs[#tabs + 1] = f
-      end
+    local ok, left = pcall(RowLeft, f)
+    if ok and left then
+      tabs[#tabs + 1] = f
+      lefts[f] = left
     end
     f = EnumerateFrames(f)
   end
-  table.sort(tabs, function(a, b) return ScreenLeft(a) < ScreenLeft(b) end)
+  table.sort(tabs, function(a, b) return lefts[a] < lefts[b] end)
   return tabs
 end
 
