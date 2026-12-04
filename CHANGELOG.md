@@ -5,6 +5,7 @@
 - Finds other addons' tabs (Auctionator, Waylaid, TSM) by their position in the tab row, since they aren't attached to the auction house window; `/ssn debug` lists them
 - Skips protected frames while looking for tabs (fixes the "secret boolean value" error)
 - Tab label shortened to "Sniper" (full name on hover); when the tab row is wider than the auction house window, every tab is narrowed to its label plus even padding so the row fits
+- Only buttons with a text label and tab height count as tabs (Bagnon bag slots were being pulled into the row)
 
 ## v0.1.2
 

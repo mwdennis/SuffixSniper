@@ -204,6 +204,7 @@ local function BottomTabs(ah, includeSelf)
   local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
   if not refTop or not ahLeft or not ahRight then return {} end
   local tolerance = 6 * ref:GetEffectiveScale()
+  local refHeight = ref:GetHeight() * ref:GetEffectiveScale()
   local isSecret = issecretvalue or function() return false end
 
   -- Returns the frame's screen left edge if it sits in the tab row, else nil.
@@ -218,10 +219,15 @@ local function BottomTabs(ah, includeSelf)
     local scale = f:GetEffectiveScale()
     if isSecret(top) or isSecret(left) or isSecret(scale) or not top or not left then return nil end
     top, left = top * scale, left * scale
-    if math.abs(top - refTop) <= tolerance and left >= ahLeft - 20 and left <= ahRight + 600 then
-      return left
-    end
-    return nil
+    -- A tab sits on the Buy tab's line, starts within (or just past) the window, is about
+    -- as tall as the Buy tab, and has a text label. The label and height checks keep out
+    -- icon buttons that happen to line up, such as Bagnon's bag slots.
+    if math.abs(top - refTop) > tolerance or left < ahLeft - 20 or left > ahRight + 300 then return nil end
+    local height = f:GetHeight()
+    if isSecret(height) or not height or math.abs(height * scale - refHeight) > tolerance * 2 then return nil end
+    local text = f.GetText and f:GetText()
+    if isSecret(text) or type(text) ~= "string" or not text:match("%S") then return nil end
+    return left
   end
 
   local tabs, lefts = {}, {}
