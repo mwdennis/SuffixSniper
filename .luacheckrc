@@ -14,9 +14,9 @@ globals = {
 read_globals = {
   "Auctionator", "TSM_API",
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
-  "CreateFrame", "GameTooltip", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
-  "GetMoneyString", "GetServerTime", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
-  "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "wipe",
+  "CreateFrame", "EnumerateFrames", "GameTooltip", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
+  "GetMoneyString", "GetServerTime", "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
+  "PanelTemplates_TabResize", "PlaySound", "UnitName", "geterrorhandler", "hooksecurefunc", "issecretvalue", "wipe",
 }
 
 files["spec/"] = { std = "+busted" }

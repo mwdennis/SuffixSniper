@@ -119,14 +119,12 @@ local function CreateMainFrame()
 
   local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
   bg:SetAllPoints()
-  bg:SetColorTexture(0.04, 0.04, 0.05, 0.95)
+  bg:SetColorTexture(0.04, 0.04, 0.05, 1)
 
-  frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  frame.title:SetPoint("TOPLEFT", 12, -10)
-  frame.title:SetText("Suffix Sniper")
-
+  -- The window title says "Suffix Sniper" while our tab is open; this line sits right
+  -- of the character portrait, which overlaps the panel's top-left corner.
   frame.sources = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  frame.sources:SetPoint("LEFT", frame.title, "RIGHT", 16, 0)
+  frame.sources:SetPoint("TOPLEFT", 64, -12)
 
   -- Column headers (click to sort)
   local x = 0
@@ -182,7 +180,7 @@ local function CreateMainFrame()
 
   -- Hide our panel whenever Blizzard (or Auctionator) switches to another tab.
   hooksecurefunc(ah, "SetDisplayMode", function(_, mode)
-    if mode ~= DISPLAY_MODE then frame:Hide() end
+    if mode ~= DISPLAY_MODE then UI.HidePanel() end
   end)
 end
 
@@ -191,27 +189,63 @@ UI.debug = {}
 --- Every tab hanging under the auction house window except ours, sorted left to right.
 --- Other addons (Auctionator, TSM, Waylaid) add tabs that aren't in AuctionHouseFrame.Tabs,
 --- so look at every button along the bottom edge rather than trusting that list.
-local function BottomTabs(ah)
-  local bottom = ah:GetBottom()
-  if not bottom then return {} end
-  local seen, tabs, candidates = {}, {}, {}
-  for _, t in ipairs(ah.Tabs or {}) do candidates[#candidates + 1] = t end
-  for _, c in ipairs({ ah:GetChildren() }) do candidates[#candidates + 1] = c end
-  for _, c in ipairs(candidates) do
-    if c ~= tab and not seen[c] and c:IsShown() and c:GetObjectType() == "Button" then
-      seen[c] = true
-      local top, left = c:GetTop(), c:GetLeft()
-      if top and left and top <= bottom + 10 and top >= bottom - 50 then
-        tabs[#tabs + 1] = c
-      end
-    end
+-- Screen position in pixels, so frames with different parents/scales can be compared.
+local function ScreenTop(f) local v = f:GetTop() return v and v * f:GetEffectiveScale() end
+local function ScreenLeft(f) local v = f:GetLeft() return v and v * f:GetEffectiveScale() end
+
+--- Every visible tab in the auction house's tab row except ours, sorted left to right.
+--- Auctionator, Waylaid and TSM don't parent their tabs to AuctionHouseFrame, so instead of
+--- looking at its children, find every button lined up with Blizzard's own Buy tab.
+local function BottomTabs(ah, includeSelf)
+  local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
+  local refTop = ref and ScreenTop(ref)
+  local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
+  if not refTop or not ahLeft or not ahRight then return {} end
+  local tolerance = 6 * ref:GetEffectiveScale()
+  local refHeight = ref:GetHeight() * ref:GetEffectiveScale()
+  local isSecret = issecretvalue or function() return false end
+
+  -- Returns the frame's screen left edge if it sits in the tab row, else nil.
+  -- Protected frames can hand back "secret" values that addons may not test, and
+  -- forbidden frames can't be inspected at all; skip both. pcall catches anything else.
+  local function RowLeft(f)
+    if (f == tab and not includeSelf) or (f.IsForbidden and f:IsForbidden()) then return nil end
+    if f:GetObjectType() ~= "Button" then return nil end
+    local visible = f:IsVisible()
+    if isSecret(visible) or not visible then return nil end
+    local top, left = f:GetTop(), f:GetLeft()
+    local scale = f:GetEffectiveScale()
+    if isSecret(top) or isSecret(left) or isSecret(scale) or not top or not left then return nil end
+    top, left = top * scale, left * scale
+    -- A tab sits on the Buy tab's line, starts within (or just past) the window, is about
+    -- as tall as the Buy tab, and has a text label. The label and height checks keep out
+    -- icon buttons that happen to line up, such as Bagnon's bag slots.
+    if math.abs(top - refTop) > tolerance or left < ahLeft - 20 or left > ahRight + 300 then return nil end
+    local height = f:GetHeight()
+    if isSecret(height) or not height or math.abs(height * scale - refHeight) > tolerance * 2 then return nil end
+    local text = f.GetText and f:GetText()
+    if isSecret(text) or type(text) ~= "string" or not text:match("%S") then return nil end
+    return left
   end
-  table.sort(tabs, function(a, b) return a:GetLeft() < b:GetLeft() end)
+
+  local tabs, lefts = {}, {}
+  local f = EnumerateFrames()
+  while f do
+    local ok, left = pcall(RowLeft, f)
+    if ok and left then
+      tabs[#tabs + 1] = f
+      lefts[f] = left
+    end
+    f = EnumerateFrames(f)
+  end
+  table.sort(tabs, function(a, b) return lefts[a] < lefts[b] end)
   return tabs
 end
 
 local function TabLabel(t)
-  return t:GetName() or (t.GetText and t:GetText()) or "unnamed button"
+  local text = t.GetText and t:GetText()
+  if text and text ~= "" then return text end
+  return t:GetName() or "unnamed button"
 end
 
 --- TradeSkillMaster's "TSM" tab, found by its label or frame name.
@@ -223,28 +257,136 @@ end
 
 --- Our tab goes just left of TSM's tab (TSM's is shifted right to make room).
 --- Without TSM it goes after the rightmost tab.
-local function PlaceTab()
+local function AnchorTab()
   local ah = AuctionHouseFrame
   local tabs = BottomTabs(ah)
-  local tsmIndex
+  local labels, tsmIndex = {}, nil
   for i, t in ipairs(tabs) do
-    if IsTSMTab(t) then tsmIndex = i break end
+    labels[i] = TabLabel(t)
+    if not tsmIndex and IsTSMTab(t) then tsmIndex = i end
   end
+  UI.debug.row = table.concat(labels, ", ")
 
   tab:ClearAllPoints()
   if tsmIndex and tsmIndex > 1 then
     local tsm, before = tabs[tsmIndex], tabs[tsmIndex - 1]
     tab:SetPoint("LEFT", before, "RIGHT", 3, 0)
-    tsm:ClearAllPoints()
-    tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
-    UI.debug.anchor = TabLabel(before) .. " (left of TSM)"
+    -- Move TSM's tab after ours. If TSM anchored something to it in a way that makes
+    -- this a loop, the game refuses; then just put ours at the end of the row instead.
+    local ok = pcall(function()
+      tsm:ClearAllPoints()
+      tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
+    end)
+    if ok then
+      UI.debug.anchor = labels[tsmIndex - 1] .. " (left of TSM)"
+      return
+    end
+    tsm:SetPoint("LEFT", before, "RIGHT", 3, 0)
+    tab:ClearAllPoints()
+    tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
+    UI.debug.anchor = labels[#labels] .. " (could not move the TSM tab)"
   elseif #tabs > 0 then
     tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
-    UI.debug.anchor = TabLabel(tabs[#tabs]) .. " (TSM tab not found)"
+    UI.debug.anchor = labels[#labels] .. " (TSM tab not found)"
   else
     tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
     UI.debug.anchor = "none found (placed at bottom-left)"
   end
+end
+
+local function ScreenRight(f) local v = f:GetRight() return v and v * f:GetEffectiveScale() end
+
+local function TextWidth(t)
+  local fs = t.Text or (t.GetFontString and t:GetFontString())
+  if not fs then return 0 end
+  local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+  return (w or 0) * fs:GetEffectiveScale()
+end
+
+local function SetTabWidth(t, width)
+  if not pcall(PanelTemplates_TabResize, t, 0, width) then t:SetWidth(width) end
+  if t:GetWidth() ~= width then t:SetWidth(width) end
+end
+
+--- If the tab row runs past the auction house window's right edge, narrow every tab to
+--- its label plus an even share of padding (so mostly-empty tabs like Buy and Sell give up
+--- the most room) and chain them left to right with Blizzard's own gap.
+local MIN_PADDING = 16 -- screen pixels around each label, in total
+local function FitRow()
+  local ah = AuctionHouseFrame
+  local tabs = BottomTabs(ah, true)
+  local n = #tabs
+  if n < 2 then return end
+  local ahRight = ScreenRight(ah)
+  local rowLeft = ScreenLeft(tabs[1])
+  local gap = ScreenLeft(tabs[2]) - ScreenRight(tabs[1])
+  gap = math.max(-20, math.min(10, gap))
+  local available = ahRight - rowLeft - 6
+  local rowWidth = ScreenRight(tabs[n]) - rowLeft
+  if rowWidth <= available then
+    UI.debug.fit = ("row fits (%d of %d px)"):format(rowWidth, available)
+    return
+  end
+  local textTotal = 0
+  local text = {}
+  for i, t in ipairs(tabs) do
+    text[i] = TextWidth(t)
+    textTotal = textTotal + text[i]
+  end
+  local padding = (available - textTotal - gap * (n - 1)) / n
+  padding = math.max(MIN_PADDING, padding)
+  for i, t in ipairs(tabs) do
+    local scale = t:GetEffectiveScale()
+    SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
+    if i > 1 then
+      local prev = tabs[i - 1]
+      pcall(function()
+        t:ClearAllPoints()
+        t:SetPoint("LEFT", prev, "RIGHT", gap / scale, 0)
+      end)
+    end
+  end
+  UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
+end
+
+-- Tab highlighting. Blizzard only updates the tabs in AuctionHouseFrame.Tabs, and other
+-- addons (Waylaid) keep their own highlight, so we set every tab's look ourselves.
+local function SetTabSelected(t, isSelected)
+  pcall(isSelected and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, t)
+end
+
+function UI.ShowPanel()
+  local ah = AuctionHouseFrame
+  pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
+  pcall(PanelTemplates_SetTab, ah, tab:GetID())
+  for _, t in ipairs(BottomTabs(ah)) do SetTabSelected(t, false) end
+  SetTabSelected(tab, true)
+  pcall(ah.SetTitle, ah, "Suffix Sniper")
+  frame:Show()
+end
+
+function UI.HidePanel()
+  if frame then frame:Hide() end
+  if tab then SetTabSelected(tab, false) end
+end
+
+-- Clicking any other tab in the row (including other addons' tabs, which don't go through
+-- SetDisplayMode) closes our panel and un-highlights our tab.
+local hookedTabs = {}
+local function HookRowTabs()
+  for _, t in ipairs(BottomTabs(AuctionHouseFrame)) do
+    if not hookedTabs[t] then
+      hookedTabs[t] = true
+      t:HookScript("OnClick", function() UI.HidePanel() end)
+    end
+  end
+end
+
+local function PlaceTab()
+  AnchorTab()
+  pcall(HookRowTabs)
+  local ok, err = pcall(FitRow)
+  if not ok then UI.debug.fit = "error: " .. tostring(err) end
 end
 
 local function CreateTab()
@@ -262,18 +404,24 @@ local function CreateTab()
   end
   if not tab then error("could not create the tab button") end
   tab:SetID(id)
-  tab:SetText("Suffix Sniper")
+  tab:SetText("Sniper")
+  tab:HookScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText("Suffix Sniper")
+    GameTooltip:Show()
+  end)
+  tab:HookScript("OnLeave", function() GameTooltip:Hide() end)
   if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
   table.insert(ah.Tabs, tab)
   pcall(PanelTemplates_SetNumTabs, ah, #ah.Tabs)
-  tab:SetScript("OnClick", function(self)
+  tab:SetScript("OnClick", function()
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
-    pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
-    pcall(PanelTemplates_SetTab, ah, self:GetID())
-    frame:Show()
+    UI.ShowPanel()
   end)
   tab:Show()
+  -- The tab template starts out drawn as selected; show it as a normal tab until clicked.
+  SetTabSelected(tab, false)
   PlaceTab()
 end
 
@@ -307,6 +455,8 @@ function UI.Debug()
     ns.Print(("Tab position: x=%s y=%s w=%s h=%s, anchored to %s"):format(
       tostring(l and math.floor(l)), tostring(b and math.floor(b)), tostring(w and math.floor(w)),
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
+    ns.Print("Tabs found in the row:", UI.debug.row or "?")
+    ns.Print("Row fit:", UI.debug.fit or "not checked")
   end
   ns.Print("Panel:", frame and "created" or "not created")
   ns.Print("Last error:", UI.debug.error or "none")

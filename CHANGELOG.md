@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.3
+
+- Finds other addons' tabs (Auctionator, Waylaid, TSM) by their position in the tab row, since they aren't attached to the auction house window; `/ssn debug` lists them
+- Skips protected frames while looking for tabs (fixes the "secret boolean value" error)
+- Tab label shortened to "Sniper" (full name on hover); when the tab row is wider than the auction house window, every tab is narrowed to its label plus even padding so the row fits
+- Only buttons with a text label and tab height count as tabs (Bagnon bag slots were being pulled into the row)
+- Sniper tab highlights like the other tabs when selected, and no longer starts out half-highlighted; clicking any other tab (including Waylaid and TSM) closes the panel
+- Window title reads "Suffix Sniper" on our tab; panel header moved clear of the portrait
+
 ## v0.1.2
 
 - The Suffix Sniper tab now sits just left of the TSM tab (TSM's tab moves right to make room); without TSM it goes after the last tab
