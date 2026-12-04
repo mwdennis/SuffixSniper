@@ -351,8 +351,8 @@ end
 
 -- Tab highlighting. Blizzard only updates the tabs in AuctionHouseFrame.Tabs, and other
 -- addons (Waylaid) keep their own highlight, so we set every tab's look ourselves.
-local function SetTabSelected(t, selected)
-  pcall(selected and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, t)
+local function SetTabSelected(t, isSelected)
+  pcall(isSelected and PanelTemplates_SelectTab or PanelTemplates_DeselectTab, t)
 end
 
 function UI.ShowPanel()
