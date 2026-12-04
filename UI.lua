@@ -191,27 +191,39 @@ UI.debug = {}
 --- Every tab hanging under the auction house window except ours, sorted left to right.
 --- Other addons (Auctionator, TSM, Waylaid) add tabs that aren't in AuctionHouseFrame.Tabs,
 --- so look at every button along the bottom edge rather than trusting that list.
+-- Screen position in pixels, so frames with different parents/scales can be compared.
+local function ScreenTop(f) local v = f:GetTop() return v and v * f:GetEffectiveScale() end
+local function ScreenLeft(f) local v = f:GetLeft() return v and v * f:GetEffectiveScale() end
+
+--- Every visible tab in the auction house's tab row except ours, sorted left to right.
+--- Auctionator, Waylaid and TSM don't parent their tabs to AuctionHouseFrame, so instead of
+--- looking at its children, find every button lined up with Blizzard's own Buy tab.
 local function BottomTabs(ah)
-  local bottom = ah:GetBottom()
-  if not bottom then return {} end
-  local seen, tabs, candidates = {}, {}, {}
-  for _, t in ipairs(ah.Tabs or {}) do candidates[#candidates + 1] = t end
-  for _, c in ipairs({ ah:GetChildren() }) do candidates[#candidates + 1] = c end
-  for _, c in ipairs(candidates) do
-    if c ~= tab and not seen[c] and c:IsShown() and c:GetObjectType() == "Button" then
-      seen[c] = true
-      local top, left = c:GetTop(), c:GetLeft()
-      if top and left and top <= bottom + 10 and top >= bottom - 50 then
-        tabs[#tabs + 1] = c
+  local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
+  local refTop = ref and ScreenTop(ref)
+  local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
+  if not refTop or not ahLeft or not ahRight then return {} end
+  local tolerance = 6 * ref:GetEffectiveScale()
+  local tabs = {}
+  local f = EnumerateFrames()
+  while f do
+    if f ~= tab and f:GetObjectType() == "Button" and f:IsVisible() then
+      local top, left = ScreenTop(f), ScreenLeft(f)
+      if top and left and math.abs(top - refTop) <= tolerance
+          and left >= ahLeft - 20 and left <= ahRight + 600 then
+        tabs[#tabs + 1] = f
       end
     end
+    f = EnumerateFrames(f)
   end
-  table.sort(tabs, function(a, b) return a:GetLeft() < b:GetLeft() end)
+  table.sort(tabs, function(a, b) return ScreenLeft(a) < ScreenLeft(b) end)
   return tabs
 end
 
 local function TabLabel(t)
-  return t:GetName() or (t.GetText and t:GetText()) or "unnamed button"
+  local text = t.GetText and t:GetText()
+  if text and text ~= "" then return text end
+  return t:GetName() or "unnamed button"
 end
 
 --- TradeSkillMaster's "TSM" tab, found by its label or frame name.
@@ -226,21 +238,34 @@ end
 local function PlaceTab()
   local ah = AuctionHouseFrame
   local tabs = BottomTabs(ah)
-  local tsmIndex
+  local labels, tsmIndex = {}, nil
   for i, t in ipairs(tabs) do
-    if IsTSMTab(t) then tsmIndex = i break end
+    labels[i] = TabLabel(t)
+    if not tsmIndex and IsTSMTab(t) then tsmIndex = i end
   end
+  UI.debug.row = table.concat(labels, ", ")
 
   tab:ClearAllPoints()
   if tsmIndex and tsmIndex > 1 then
     local tsm, before = tabs[tsmIndex], tabs[tsmIndex - 1]
     tab:SetPoint("LEFT", before, "RIGHT", 3, 0)
-    tsm:ClearAllPoints()
-    tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
-    UI.debug.anchor = TabLabel(before) .. " (left of TSM)"
+    -- Move TSM's tab after ours. If TSM anchored something to it in a way that makes
+    -- this a loop, the game refuses; then just put ours at the end of the row instead.
+    local ok = pcall(function()
+      tsm:ClearAllPoints()
+      tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
+    end)
+    if ok then
+      UI.debug.anchor = labels[tsmIndex - 1] .. " (left of TSM)"
+      return
+    end
+    tsm:SetPoint("LEFT", before, "RIGHT", 3, 0)
+    tab:ClearAllPoints()
+    tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
+    UI.debug.anchor = labels[#labels] .. " (could not move the TSM tab)"
   elseif #tabs > 0 then
     tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
-    UI.debug.anchor = TabLabel(tabs[#tabs]) .. " (TSM tab not found)"
+    UI.debug.anchor = labels[#labels] .. " (TSM tab not found)"
   else
     tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
     UI.debug.anchor = "none found (placed at bottom-left)"
@@ -307,6 +332,7 @@ function UI.Debug()
     ns.Print(("Tab position: x=%s y=%s w=%s h=%s, anchored to %s"):format(
       tostring(l and math.floor(l)), tostring(b and math.floor(b)), tostring(w and math.floor(w)),
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
+    ns.Print("Tabs found in the row:", UI.debug.row or "?")
   end
   ns.Print("Panel:", frame and "created" or "not created")
   ns.Print("Last error:", UI.debug.error or "none")
