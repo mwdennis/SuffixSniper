@@ -196,7 +196,21 @@ local function ScreenLeft(f) local v = f:GetLeft() return v and v * f:GetEffecti
 --- Every visible tab in the auction house's tab row except ours, sorted left to right.
 --- Auctionator, Waylaid and TSM don't parent their tabs to AuctionHouseFrame, so instead of
 --- looking at its children, find every button lined up with Blizzard's own Buy tab.
+--- True only while Blizzard's auction house window is actually on screen. TSM hides it
+--- (or moves it away) while its own auction UI is open; laying out tabs then would match
+--- TSM's buttons instead of the real tab row.
+local function AHOnScreen()
+  local ah = AuctionHouseFrame
+  local ref = ah and (ah.BuyTab or (ah.Tabs and ah.Tabs[1]))
+  if not ref or not ah:IsVisible() or not ref:IsVisible() then return false end
+  if ah:GetEffectiveAlpha() < 0.1 then return false end
+  local left, right = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
+  local screenRight = UIParent:GetRight() * UIParent:GetEffectiveScale()
+  return left ~= nil and right ~= nil and right > 0 and left < screenRight
+end
+
 local function BottomTabs(ah, includeSelf)
+  if not AHOnScreen() then return {} end
   local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
   local refTop = ref and ScreenTop(ref)
   local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
@@ -317,6 +331,13 @@ local function FitRow()
   local tabs = BottomTabs(ah, true)
   local n = #tabs
   if n < 2 then return end
+  -- Only touch a row that starts with Blizzard's Buy tab and includes ours.
+  local hasOurs = false
+  for _, t in ipairs(tabs) do if t == tab then hasOurs = true end end
+  if tabs[1] ~= (ah.BuyTab or ah.Tabs[1]) or not hasOurs then
+    UI.debug.fit = "skipped: tab row not recognised"
+    return
+  end
   local ahRight = ScreenRight(ah)
   local rowLeft = ScreenLeft(tabs[1])
   local gap = ScreenLeft(tabs[2]) - ScreenRight(tabs[1])
@@ -335,6 +356,12 @@ local function FitRow()
   end
   local padding = (available - textTotal - gap * (n - 1)) / n
   padding = math.max(MIN_PADDING, padding)
+  for i = 1, n do
+    if text[i] + padding > 300 * tabs[i]:GetEffectiveScale() then
+      UI.debug.fit = "skipped: computed tab width looked wrong"
+      return
+    end
+  end
   for i, t in ipairs(tabs) do
     local scale = t:GetEffectiveScale()
     SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
@@ -358,7 +385,6 @@ end
 function UI.ShowPanel()
   local ah = AuctionHouseFrame
   pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
-  pcall(PanelTemplates_SetTab, ah, tab:GetID())
   for _, t in ipairs(BottomTabs(ah)) do SetTabSelected(t, false) end
   SetTabSelected(tab, true)
   pcall(ah.SetTitle, ah, "Suffix Sniper")
@@ -382,18 +408,42 @@ local function HookRowTabs()
   end
 end
 
+local placing = false
 local function PlaceTab()
+  if not AHOnScreen() then return false end
+  placing = true
   AnchorTab()
   pcall(HookRowTabs)
   local ok, err = pcall(FitRow)
+  placing = false
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
+  return true
+end
+
+--- Our tab should have exactly one anchor and a tab-sized width. Anything else means some
+--- other code moved or stretched it.
+local function TabLooksWrong()
+  return tab:GetNumPoints() ~= 1 or (tab:GetWidth() or 0) > 300
+end
+
+-- If anything other than PlaceTab moves or resizes our tab, put it back on the next frame.
+local repairQueued = false
+local function QueueRepair()
+  if placing or repairQueued then return end
+  repairQueued = true
+  C_Timer.After(0, function()
+    repairQueued = false
+    if tab and TabLooksWrong() then
+      UI.debug.repairs = (UI.debug.repairs or 0) + 1
+      PlaceTab()
+    end
+  end)
 end
 
 local function CreateTab()
   local ah = AuctionHouseFrame
   if tab then return PlaceTab() end
-  ah.Tabs = ah.Tabs or {}
-  local id = #ah.Tabs + 1
+  local id = (ah.Tabs and #ah.Tabs or 0) + 1
   for _, template in ipairs({ "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate", "UIPanelButtonTemplate" }) do
     local ok, t = pcall(CreateFrame, "Button", "SuffixSniperAHTab", ah, template)
     if ok and t then
@@ -413,8 +463,12 @@ local function CreateTab()
   tab:HookScript("OnLeave", function() GameTooltip:Hide() end)
   if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
-  table.insert(ah.Tabs, tab)
-  pcall(PanelTemplates_SetNumTabs, ah, #ah.Tabs)
+  -- Deliberately NOT added to AuctionHouseFrame.Tabs: Blizzard (and addons such as TSM)
+  -- re-lay out every tab in that list, which added a second anchor to ours and stretched it
+  -- across the screen. We position and highlight our tab ourselves.
+  for _, method in ipairs({ "SetPoint", "SetAllPoints", "SetWidth", "SetSize" }) do
+    hooksecurefunc(tab, method, QueueRepair)
+  end
   tab:SetScript("OnClick", function()
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
     UI.ShowPanel()
@@ -438,11 +492,36 @@ local function Setup()
   if not ok then ns.Print("|cffff4040Could not add the tab:|r", err, "- type /ssn debug and send this to the developer") end
 end
 
+-- While the auction house is open, check once a second whether Blizzard's window has
+-- (re)appeared on screen - first open, or switching back from TSM's UI - and lay the tabs
+-- out then, twice (other addons may still be adding or moving their own tabs).
+local watcher, wasOnScreen
+
+local function Check()
+  local onScreen = AHOnScreen()
+  if onScreen and tab and wasOnScreen and not placing and TabLooksWrong() then
+    UI.debug.repairs = (UI.debug.repairs or 0) + 1
+    PlaceTab()
+  end
+  if onScreen and not wasOnScreen then
+    if not tab then Setup() end
+    C_Timer.After(0.2, function() if tab then PlaceTab() end end)
+    C_Timer.After(1.5, function() if tab then PlaceTab() end end)
+  end
+  wasOnScreen = onScreen
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
-  -- Other addons add their tabs when the auction house opens too; place ours after them,
-  -- and again a bit later in case one of them was slow.
-  C_Timer.After(0.5, Setup)
-  C_Timer.After(2, function() if tab then PlaceTab() end end)
+  wasOnScreen = false
+  if not frame and AuctionHouseFrame then pcall(CreateMainFrame) end
+  if watcher then watcher:Cancel() end
+  C_Timer.After(0.5, Check)
+  watcher = C_Timer.NewTicker(1, Check)
+end)
+
+ns.On("AUCTION_HOUSE_CLOSED", function()
+  if watcher then watcher:Cancel() watcher = nil end
+  wasOnScreen = false
 end)
 
 function UI.Debug()
@@ -457,6 +536,7 @@ function UI.Debug()
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
     ns.Print("Tabs found in the row:", UI.debug.row or "?")
     ns.Print("Row fit:", UI.debug.fit or "not checked")
+    ns.Print(("Tab anchors: %d, repairs this session: %d"):format(tab:GetNumPoints(), UI.debug.repairs or 0))
   end
   ns.Print("Panel:", frame and "created" or "not created")
   ns.Print("Last error:", UI.debug.error or "none")
