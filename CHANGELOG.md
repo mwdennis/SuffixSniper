@@ -3,6 +3,7 @@
 ## v0.1.4
 
 - Fixed the tab row breaking after opening TSM's auction UI: tabs are only laid out while Blizzard's auction house window is on screen, and again whenever you switch back to it
+- Fixed the Sniper tab stretching across the screen after opening the auction house with TSM's UI first: our tab is no longer in Blizzard's tab list (which other code re-lays out), and it snaps back if anything else moves or stretches it
 - Tab fitting refuses to touch a row that doesn't start with Blizzard's Buy tab, or that would produce oversized tabs
 
 ## v0.1.3

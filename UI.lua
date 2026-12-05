@@ -385,7 +385,6 @@ end
 function UI.ShowPanel()
   local ah = AuctionHouseFrame
   pcall(ah.SetDisplayMode, ah, DISPLAY_MODE)
-  pcall(PanelTemplates_SetTab, ah, tab:GetID())
   for _, t in ipairs(BottomTabs(ah)) do SetTabSelected(t, false) end
   SetTabSelected(tab, true)
   pcall(ah.SetTitle, ah, "Suffix Sniper")
@@ -409,20 +408,42 @@ local function HookRowTabs()
   end
 end
 
+local placing = false
 local function PlaceTab()
   if not AHOnScreen() then return false end
+  placing = true
   AnchorTab()
   pcall(HookRowTabs)
   local ok, err = pcall(FitRow)
+  placing = false
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
   return true
+end
+
+--- Our tab should have exactly one anchor and a tab-sized width. Anything else means some
+--- other code moved or stretched it.
+local function TabLooksWrong()
+  return tab:GetNumPoints() ~= 1 or (tab:GetWidth() or 0) > 300
+end
+
+-- If anything other than PlaceTab moves or resizes our tab, put it back on the next frame.
+local repairQueued = false
+local function QueueRepair()
+  if placing or repairQueued then return end
+  repairQueued = true
+  C_Timer.After(0, function()
+    repairQueued = false
+    if tab and TabLooksWrong() then
+      UI.debug.repairs = (UI.debug.repairs or 0) + 1
+      PlaceTab()
+    end
+  end)
 end
 
 local function CreateTab()
   local ah = AuctionHouseFrame
   if tab then return PlaceTab() end
-  ah.Tabs = ah.Tabs or {}
-  local id = #ah.Tabs + 1
+  local id = (ah.Tabs and #ah.Tabs or 0) + 1
   for _, template in ipairs({ "AuctionHouseFrameTabTemplate", "PanelTabButtonTemplate", "UIPanelButtonTemplate" }) do
     local ok, t = pcall(CreateFrame, "Button", "SuffixSniperAHTab", ah, template)
     if ok and t then
@@ -442,8 +463,12 @@ local function CreateTab()
   tab:HookScript("OnLeave", function() GameTooltip:Hide() end)
   if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
-  table.insert(ah.Tabs, tab)
-  pcall(PanelTemplates_SetNumTabs, ah, #ah.Tabs)
+  -- Deliberately NOT added to AuctionHouseFrame.Tabs: Blizzard (and addons such as TSM)
+  -- re-lay out every tab in that list, which added a second anchor to ours and stretched it
+  -- across the screen. We position and highlight our tab ourselves.
+  for _, method in ipairs({ "SetPoint", "SetAllPoints", "SetWidth", "SetSize" }) do
+    hooksecurefunc(tab, method, QueueRepair)
+  end
   tab:SetScript("OnClick", function()
     PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
     UI.ShowPanel()
@@ -474,6 +499,10 @@ local watcher, wasOnScreen
 
 local function Check()
   local onScreen = AHOnScreen()
+  if onScreen and tab and wasOnScreen and not placing and TabLooksWrong() then
+    UI.debug.repairs = (UI.debug.repairs or 0) + 1
+    PlaceTab()
+  end
   if onScreen and not wasOnScreen then
     if not tab then Setup() end
     C_Timer.After(0.2, function() if tab then PlaceTab() end end)
@@ -507,6 +536,7 @@ function UI.Debug()
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
     ns.Print("Tabs found in the row:", UI.debug.row or "?")
     ns.Print("Row fit:", UI.debug.fit or "not checked")
+    ns.Print(("Tab anchors: %d, repairs this session: %d"):format(tab:GetNumPoints(), UI.debug.repairs or 0))
   end
   ns.Print("Panel:", frame and "created" or "not created")
   ns.Print("Last error:", UI.debug.error or "none")
