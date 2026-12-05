@@ -196,7 +196,21 @@ local function ScreenLeft(f) local v = f:GetLeft() return v and v * f:GetEffecti
 --- Every visible tab in the auction house's tab row except ours, sorted left to right.
 --- Auctionator, Waylaid and TSM don't parent their tabs to AuctionHouseFrame, so instead of
 --- looking at its children, find every button lined up with Blizzard's own Buy tab.
+--- True only while Blizzard's auction house window is actually on screen. TSM hides it
+--- (or moves it away) while its own auction UI is open; laying out tabs then would match
+--- TSM's buttons instead of the real tab row.
+local function AHOnScreen()
+  local ah = AuctionHouseFrame
+  local ref = ah and (ah.BuyTab or (ah.Tabs and ah.Tabs[1]))
+  if not ref or not ah:IsVisible() or not ref:IsVisible() then return false end
+  if ah:GetEffectiveAlpha() < 0.1 then return false end
+  local left, right = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
+  local screenRight = UIParent:GetRight() * UIParent:GetEffectiveScale()
+  return left ~= nil and right ~= nil and right > 0 and left < screenRight
+end
+
 local function BottomTabs(ah, includeSelf)
+  if not AHOnScreen() then return {} end
   local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
   local refTop = ref and ScreenTop(ref)
   local ahLeft, ahRight = ScreenLeft(ah), ah:GetRight() and ah:GetRight() * ah:GetEffectiveScale()
@@ -317,6 +331,13 @@ local function FitRow()
   local tabs = BottomTabs(ah, true)
   local n = #tabs
   if n < 2 then return end
+  -- Only touch a row that starts with Blizzard's Buy tab and includes ours.
+  local hasOurs = false
+  for _, t in ipairs(tabs) do if t == tab then hasOurs = true end end
+  if tabs[1] ~= (ah.BuyTab or ah.Tabs[1]) or not hasOurs then
+    UI.debug.fit = "skipped: tab row not recognised"
+    return
+  end
   local ahRight = ScreenRight(ah)
   local rowLeft = ScreenLeft(tabs[1])
   local gap = ScreenLeft(tabs[2]) - ScreenRight(tabs[1])
@@ -335,6 +356,12 @@ local function FitRow()
   end
   local padding = (available - textTotal - gap * (n - 1)) / n
   padding = math.max(MIN_PADDING, padding)
+  for i = 1, n do
+    if text[i] + padding > 300 * tabs[i]:GetEffectiveScale() then
+      UI.debug.fit = "skipped: computed tab width looked wrong"
+      return
+    end
+  end
   for i, t in ipairs(tabs) do
     local scale = t:GetEffectiveScale()
     SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
@@ -383,10 +410,12 @@ local function HookRowTabs()
 end
 
 local function PlaceTab()
+  if not AHOnScreen() then return false end
   AnchorTab()
   pcall(HookRowTabs)
   local ok, err = pcall(FitRow)
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
+  return true
 end
 
 local function CreateTab()
@@ -438,11 +467,32 @@ local function Setup()
   if not ok then ns.Print("|cffff4040Could not add the tab:|r", err, "- type /ssn debug and send this to the developer") end
 end
 
+-- While the auction house is open, check once a second whether Blizzard's window has
+-- (re)appeared on screen - first open, or switching back from TSM's UI - and lay the tabs
+-- out then, twice (other addons may still be adding or moving their own tabs).
+local watcher, wasOnScreen
+
+local function Check()
+  local onScreen = AHOnScreen()
+  if onScreen and not wasOnScreen then
+    if not tab then Setup() end
+    C_Timer.After(0.2, function() if tab then PlaceTab() end end)
+    C_Timer.After(1.5, function() if tab then PlaceTab() end end)
+  end
+  wasOnScreen = onScreen
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
-  -- Other addons add their tabs when the auction house opens too; place ours after them,
-  -- and again a bit later in case one of them was slow.
-  C_Timer.After(0.5, Setup)
-  C_Timer.After(2, function() if tab then PlaceTab() end end)
+  wasOnScreen = false
+  if not frame and AuctionHouseFrame then pcall(CreateMainFrame) end
+  if watcher then watcher:Cancel() end
+  C_Timer.After(0.5, Check)
+  watcher = C_Timer.NewTicker(1, Check)
+end)
+
+ns.On("AUCTION_HOUSE_CLOSED", function()
+  if watcher then watcher:Cancel() watcher = nil end
+  wasOnScreen = false
 end)
 
 function UI.Debug()
