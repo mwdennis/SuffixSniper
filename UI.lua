@@ -182,6 +182,10 @@ local function CreateMainFrame()
   hooksecurefunc(ah, "SetDisplayMode", function(_, mode)
     if mode ~= DISPLAY_MODE then UI.HidePanel() end
   end)
+
+  -- Lay the tabs out the moment the window appears (reopening it, or switching back from
+  -- TSM), instead of waiting for the once-a-second check.
+  ah:HookScript("OnShow", function() if UI.OnAHShown then UI.OnAHShown() end end)
 end
 
 UI.debug = {}
@@ -504,18 +508,26 @@ local function Check()
     PlaceTab()
   end
   if onScreen and not wasOnScreen then
-    if not tab then Setup() end
+    if tab then PlaceTab() else Setup() end
+    -- Again on the next frame (before it's drawn) in case Blizzard or another addon resets
+    -- the tabs right after us, then later for addons that add their tabs slowly.
+    C_Timer.After(0, function() if tab then PlaceTab() end end)
     C_Timer.After(0.2, function() if tab then PlaceTab() end end)
     C_Timer.After(1.5, function() if tab then PlaceTab() end end)
   end
   wasOnScreen = onScreen
 end
 
+function UI.OnAHShown()
+  wasOnScreen = false
+  Check()
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
   wasOnScreen = false
   if not frame and AuctionHouseFrame then pcall(CreateMainFrame) end
   if watcher then watcher:Cancel() end
-  C_Timer.After(0.5, Check)
+  Check()
   watcher = C_Timer.NewTicker(1, Check)
 end)
 

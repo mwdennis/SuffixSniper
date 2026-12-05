@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.5
+
+- Tabs are laid out the moment the auction house window appears (and again on the next frame), so the TSM tab no longer briefly hangs outside the window when reopening
+
 ## v0.1.4
 
 - Fixed the tab row breaking after opening TSM's auction UI: tabs are only laid out while Blizzard's auction house window is on screen, and again whenever you switch back to it
