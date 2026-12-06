@@ -426,13 +426,56 @@ local function HookRowTabs()
   end
 end
 
+-- The last good layout (tab frames in order, widths, gaps), measured once the window had
+-- settled. Reapplied the instant the window opens: right then, positions read from the
+-- game are stale, so working the layout out from them put tabs in the wrong places.
+local cachedLayout
+
+local function RecordLayout()
+  local ah = AuctionHouseFrame
+  local tabs = BottomTabs(ah, true)
+  local hasOurs = false
+  for _, t in ipairs(tabs) do if t == tab then hasOurs = true end end
+  if #tabs < 2 or not hasOurs or tabs[1] ~= (ah.BuyTab or ah.Tabs[1]) then return end
+  local layout = {}
+  for i, t in ipairs(tabs) do
+    local scale = t:GetEffectiveScale()
+    local gap = 0
+    if i > 1 then
+      gap = (ScreenLeft(t) - ScreenRight(tabs[i - 1])) / scale
+      if gap < -20 or gap > 20 then return end -- overlapping or spread out: not a good layout
+    end
+    layout[i] = { frame = t, width = t:GetWidth(), gap = gap }
+  end
+  cachedLayout = layout
+end
+
 local placing = false
+
+local function ApplyCachedLayout()
+  if not cachedLayout or not tab then return end
+  placing = true
+  local prev
+  for _, entry in ipairs(cachedLayout) do
+    local t = entry.frame
+    if t:IsShown() then
+      if prev then
+        SetTabWidth(t, entry.width)
+        SafeAnchor(t, "LEFT", prev, "RIGHT", entry.gap, 0)
+      end
+      prev = t
+    end
+  end
+  placing = false
+end
+
 local function PlaceTab()
   if not AHOnScreen() then return false end
   placing = true
   AnchorTab()
   pcall(HookRowTabs)
   local ok, err = pcall(FitRow)
+  if ok then pcall(RecordLayout) end
   placing = false
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
   return true
@@ -494,7 +537,7 @@ local function CreateTab()
   tab:Show()
   -- The tab template starts out drawn as selected; show it as a normal tab until clicked.
   SetTabSelected(tab, false)
-  PlaceTab()
+  -- Not placed yet: right after the window opens positions are stale. Check() places it.
 end
 
 local function Setup()
@@ -522,11 +565,14 @@ local function Check()
     PlaceTab()
   end
   if onScreen and not wasOnScreen then
-    if tab then PlaceTab() else Setup() end
-    -- Again on the next frame (before it's drawn) in case Blizzard or another addon resets
-    -- the tabs right after us, then later for addons that add their tabs slowly.
-    C_Timer.After(0, function() if tab then PlaceTab() end end)
-    C_Timer.After(0.2, function() if tab then PlaceTab() end end)
+    if not tab then Setup() end
+    -- Instantly: reapply the last good layout (no position reading needed), now and on
+    -- the next frame in case Blizzard or another addon resets the tabs right after us.
+    ApplyCachedLayout()
+    C_Timer.After(0, ApplyCachedLayout)
+    -- Once the window has settled: work the layout out from real positions (this also
+    -- refreshes the saved layout), and again later for addons that add tabs slowly.
+    C_Timer.After(0.3, function() if tab then PlaceTab() end end)
     C_Timer.After(1.5, function() if tab then PlaceTab() end end)
   end
   wasOnScreen = onScreen

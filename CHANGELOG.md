@@ -2,7 +2,7 @@
 
 ## v0.1.5
 
-- Tabs are laid out the moment the auction house window appears (and again on the next frame), so the TSM tab no longer briefly hangs outside the window when reopening
+- When the auction house opens, the last good tab layout is reapplied instantly, so the TSM tab no longer briefly hangs outside the window when reopening; the full layout from live positions runs once the window has settled
 - Moving a tab can no longer make tabs disappear: if the game refuses a new position, the tab's previous position is restored
 
 ## v0.1.4
