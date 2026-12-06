@@ -177,6 +177,15 @@ local function CreateMainFrame()
   frame.empty:SetText("No deals yet.\nRun a full scan here or with Auctionator; results show up automatically.\nType /ssn help for settings.")
 
   frame:SetScript("OnShow", UI.Refresh)
+  -- Tick once a second while open, for the scan cooldown countdown.
+  local sinceTick = 0
+  frame:SetScript("OnUpdate", function(_, elapsed)
+    sinceTick = sinceTick + elapsed
+    if sinceTick >= 1 then
+      sinceTick = 0
+      UI.Refresh()
+    end
+  end)
 
   -- Hide our panel whenever Blizzard (or Auctionator) switches to another tab.
   hooksecurefunc(ah, "SetDisplayMode", function(_, mode)
@@ -719,6 +728,11 @@ function UI.Debug()
   ns.Print("Last error:", UI.debug.error or "none")
   ns.Print("TSM:", ns.Pricing.HasTSM() and "found" or "not found", " Auctionator:", ns.Pricing.HasAuctionator() and "found" or "not found")
   ns.Print("Game interface version:", select(4, GetBuildInfo()))
+  local S = ns.Scanner
+  ns.Print("Full scan: last data received", S.lastDataAt and (math.floor((GetServerTime() - S.lastDataAt) / 60) .. " min ago") or "not this session",
+    "| cooldown left", S.Clock(S.CooldownLeft()),
+    "| auctions held by the game now", C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or "?",
+    "| waiting:", S.waitingSince and (math.floor(GetTime() - S.waitingSince) .. "s") or "no")
 end
 
 function UI.Open()
@@ -769,5 +783,10 @@ function UI.Refresh()
   local ready = B.state == "ready" and B.result and B.deal == selected
   buttons.buy:SetEnabled(ready and true or false)
   buttons.buy:SetText(ready and ("Buy " .. ns.Money(B.result.buyoutAmount)) or "Buy")
-  buttons.scan:SetEnabled(ns.Scanner.CanFullScan())
+  local S = ns.Scanner
+  local cooldown = S.CooldownLeft()
+  local busy = S.waitingSince ~= nil or S.analysing
+  buttons.scan:SetEnabled(S.CanFullScan() and cooldown == 0 and not busy)
+  buttons.scan:SetText(cooldown > 0 and not busy and ("Full Scan (" .. S.Clock(cooldown) .. ")") or "Full Scan")
+  buttons.analyze:SetEnabled(not busy)
 end

@@ -28,11 +28,54 @@ function Scanner.CanFullScan()
   return C_AuctionHouse and C_AuctionHouse.ReplicateItems ~= nil
 end
 
-function Scanner.FullScan()
-  if not Scanner.CanFullScan() then return end
-  ns.status = "Full scan requested... (the server allows one about every 15 minutes)"
-  C_AuctionHouse.ReplicateItems()
+local COOLDOWN = 15 * 60 -- the server allows one full scan about every 15 minutes
+local WAIT_TIMEOUT = 90   -- give up waiting for the data after this long
+local waitTicker
+
+local function Refresh()
   if ns.UI then ns.UI.Refresh() end
+end
+
+--- Seconds until another full scan should be allowed (0 if now). Counts scans whoever
+--- started them (Auctionator's too), since we record every scan whose data arrives.
+function Scanner.CooldownLeft()
+  local last = ns.db and ns.db.lastFullScan
+  if not last then return 0 end
+  return math.max(0, last + COOLDOWN - GetServerTime())
+end
+
+local function Clock(seconds)
+  return ("%d:%02d"):format(seconds / 60, seconds % 60)
+end
+Scanner.Clock = Clock
+
+local function StopWaiting()
+  if waitTicker then waitTicker:Cancel() waitTicker = nil end
+  Scanner.waitingSince = nil
+end
+
+function Scanner.FullScan()
+  if not Scanner.CanFullScan() or Scanner.waitingSince then return end
+  local left = Scanner.CooldownLeft()
+  if left > 0 then
+    ns.status = ("The server only allows a full scan about every 15 minutes. Next one in %s."):format(Clock(left))
+    return Refresh()
+  end
+  C_AuctionHouse.ReplicateItems()
+  Scanner.waitingSince = GetTime()
+  ns.status = "Full scan requested - waiting for the server's data..."
+  waitTicker = C_Timer.NewTicker(1, function()
+    local waited = math.floor(GetTime() - Scanner.waitingSince)
+    if waited >= WAIT_TIMEOUT then
+      StopWaiting()
+      ns.status = "No scan data came back. Usually that means a full scan (maybe Auctionator's) ran in the last 15 minutes - try again later."
+      ns.Print(ns.status)
+    else
+      ns.status = ("Full scan requested - waiting for the server's data... %ds"):format(waited)
+    end
+    Refresh()
+  end)
+  Refresh()
 end
 
 local function Finish(groups, stats, record)
@@ -87,11 +130,13 @@ local function Finish(groups, stats, record)
   table.sort(deals, function(a, b) return a.profit > b.profit end)
   ns.deals = deals
 
-  ns.status = ("Checked %d auctions (%d suffixed items). %d deals found.%s"):format(
+  Scanner.analysing = false
+  ns.status = ("Done: checked %d auctions (%d suffixed items), %d deals found.%s"):format(
     stats.total, stats.suffixed, #deals,
     stats.missing > 0 and (" %d items still loading - press Analyze again in a moment."):format(stats.missing) or "")
   ns.Print(ns.status)
-  if ns.UI then ns.UI.Refresh() end
+  pcall(PlaySound, SOUNDKIT.AUCTION_WINDOW_OPEN)
+  Refresh()
 end
 
 --- Walk the replicate list in chunks so the game doesn't freeze on big auction houses.
@@ -114,11 +159,14 @@ function Scanner.Analyze(record)
   local qualities = ns.settings.qualities
   local i = 0
 
-  ns.status = ("Analysing %d auctions..."):format(n)
-  if ns.UI then ns.UI.Refresh() end
+  Scanner.analysing = true
+  ns.status = ("Analysing %d auctions... 0%%"):format(n)
+  Refresh()
 
   local function Step()
     if token ~= runToken then return end -- a newer run replaced this one
+    ns.status = ("Analysing %d auctions... %d%%"):format(n, i * 100 / n)
+    Refresh()
     local last = math.min(i + CHUNK, n) - 1
     for index = i, last do
       local info = { C_AuctionHouse.GetReplicateItemInfo(index) }
@@ -154,9 +202,23 @@ end
 -- Fires when a full scan's data is ready, whether Auctionator or we started it.
 local debounce
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
+  -- Data arrived: this also starts the server's cooldown, whoever asked for the scan.
+  ns.db.lastFullScan = GetServerTime()
+  Scanner.lastDataAt = GetServerTime()
+  StopWaiting()
+  local n = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
+  ns.status = ("Scan data received (%d auctions). Analysing shortly..."):format(n)
+  Refresh()
   if debounce then debounce:Cancel() end
   debounce = C_Timer.NewTimer(2, function()
     debounce = nil
     Scanner.Analyze(true)
   end)
+end)
+
+ns.On("AUCTION_HOUSE_CLOSED", function()
+  if Scanner.waitingSince then
+    StopWaiting()
+    ns.status = "Auction house closed while waiting for scan data."
+  end
 end)

@@ -15,7 +15,7 @@ read_globals = {
   "Auctionator", "TSM_API",
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
   "CreateFrame", "EnumerateFrames", "GameTooltip", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
-  "GetMoneyString", "GetServerTime", "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
+  "GetMoneyString", "GetServerTime", "GetTime", "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
   "PanelTemplates_TabResize", "PlaySound", "UIParent", "UnitName", "geterrorhandler", "hooksecurefunc", "issecretvalue", "wipe",
 }
 

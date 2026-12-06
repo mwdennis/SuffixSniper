@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.6
+
+- Full Scan shows what's happening: a waiting timer after you click, a progress percentage while analysing, and a chat message and sound when it's done
+- If no scan data comes back within 90 seconds, the status explains why (usually the server's 15-minute limit) instead of waiting forever
+- The Full Scan button shows a countdown until the next scan is allowed, counting scans started by Auctionator too
+- `/ssn debug` shows when scan data last arrived, the cooldown, and how many auctions the game currently holds
+
 ## v0.1.5
 
 - Rebuilt the tab row layout. The row's order is recorded once, as the other addons set it up, and each layout re-chains every tab to the one before it (Sniper just before TSM). Tabs only ever anchor leftwards, so the layout can't loop however other addons anchor theirs (fixes Sniper landing on top of Buy and tabs disappearing)
