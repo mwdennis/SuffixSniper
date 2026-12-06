@@ -3,6 +3,7 @@
 ## v0.1.5
 
 - Rebuilt the tab row layout. The row's order is recorded once, as the other addons set it up, and each layout re-chains every tab to the one before it (Sniper just before TSM). Tabs only ever anchor leftwards, so the layout can't loop however other addons anchor theirs (fixes Sniper landing on top of Buy and tabs disappearing)
+- The tab order is saved between reloads (by tab name or label), so even the first open after a `/reload` is laid out instantly; `/ssn resettabs` makes it re-learn the order
 - The recorded layout is reapplied the instant the auction house opens, so the TSM tab no longer briefly hangs outside the window; the row is re-laid out whenever it's found disturbed
 
 ## v0.1.4

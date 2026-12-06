@@ -368,14 +368,101 @@ local function CaptureOrder()
 end
 
 --- Tabs another addon added after we recorded the order go just before ours.
+--- (TSM's tab goes just after ours instead.)
 local function AddNewTabs()
   for _, t in ipairs(BottomTabs(AuctionHouseFrame)) do
     if not IndexOf(rowOrder, t) then
-      table.insert(rowOrder, IndexOf(rowOrder, tab), t)
+      local mine = IndexOf(rowOrder, tab)
+      table.insert(rowOrder, IsTSMTab(t) and mine + 1 or mine, t)
       natural[t] = t:GetWidth()
       DescribeOrder()
     end
   end
+end
+
+--[[ Remembering the order across reloads. Frames are recreated on every reload, so the
+     order is saved by each tab's frame name (or its label when it has no name) and matched
+     back to the new frames without reading positions, which are stale right as the window
+     opens. That lets even the first open after a reload be laid out instantly. ]]
+
+local rowOrderPartial = false
+
+local function TabId(t)
+  local name = t:GetName()
+  if name then return name end
+  local text = t.GetText and t:GetText()
+  return text and ("text:" .. text) or nil
+end
+
+local function SaveOrder()
+  local ids = {}
+  for i, t in ipairs(rowOrder) do
+    local id = TabId(t)
+    if not id then return end
+    ids[i] = id
+  end
+  ns.db.tabOrder = { ids = ids, gap = rowGap }
+end
+
+local function ResolveSavedOrder()
+  local saved = ns.db and ns.db.tabOrder
+  if not saved or not saved.ids then return false end
+  local ah = AuctionHouseFrame
+  local buy = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
+  local isSecret = issecretvalue or function() return false end
+  local byText -- label -> visible button, built only if a saved tab has no frame name
+  local function FindByText(text)
+    if not byText then
+      byText = {}
+      local f = EnumerateFrames()
+      while f do
+        pcall(function()
+          if f:IsForbidden() or f:GetObjectType() ~= "Button" then return end
+          local visible = f:IsVisible()
+          if isSecret(visible) or not visible then return end
+          local label = f:GetText()
+          if isSecret(label) or type(label) ~= "string" then return end
+          local h = f:GetHeight()
+          if isSecret(h) or math.abs(h - buy:GetHeight()) > 8 then return end
+          byText[label] = byText[label] or f
+        end)
+        f = EnumerateFrames(f)
+      end
+    end
+    return byText[text]
+  end
+
+  local order, seen, missing = {}, {}, 0
+  for _, id in ipairs(saved.ids) do
+    local f
+    if id:sub(1, 5) == "text:" then
+      f = FindByText(id:sub(6))
+    else
+      f = _G[id]
+      if type(f) ~= "table" or not f.IsVisible or not f:IsVisible() then f = nil end
+    end
+    -- Tabs that don't exist yet (an addon that adds its tab late) are skipped here and
+    -- picked up by AddNewTabs once the window has settled.
+    if f and not seen[f] then
+      seen[f] = true
+      order[#order + 1] = f
+    else
+      missing = missing + 1
+    end
+  end
+  if order[1] ~= buy or not seen[tab] or #order < 3 then return false end
+  for _, t in ipairs(order) do natural[t] = natural[t] or t:GetWidth() end
+  rowOrder, rowGap = order, saved.gap or 3
+  -- If some saved tabs weren't there yet, try the saved order again on the settled pass
+  -- so late tabs return to their own place rather than being added next to ours.
+  rowOrderPartial = missing > 0
+  DescribeOrder()
+  return true
+end
+
+function UI.ResetTabOrder()
+  if ns.db then ns.db.tabOrder = nil end
+  rowOrder, rowOrderPartial = nil, false
 end
 
 local function Layout()
@@ -450,17 +537,26 @@ end
 
 --- quick = true right as the window opens: positions read then are stale, so only reapply
 --- the recorded order; recording it and picking up new tabs waits until it has settled.
+--- quick = true while the window may still be settling: only lay out a known order (from
+--- this session or saved from an earlier one). Learning the order from the live row, and
+--- picking up late tabs, waits for a settled pass.
 local function PlaceTab(quick)
   if not AHOnScreen() then return false end
-  if not rowOrder then
-    if quick or not CaptureOrder() then return false end
-  elseif not quick then
-    AddNewTabs()
+  if rowOrder and rowOrderPartial and not quick then
+    rowOrder = nil -- re-resolve now that late tabs should exist
   end
+  if not rowOrder then
+    local ok, resolved = pcall(ResolveSavedOrder)
+    if not (ok and resolved) then
+      if quick or not CaptureOrder() then return false end
+    end
+  end
+  if not quick then AddNewTabs() end
   pcall(HookRowTabs, rowOrder)
   local ok, err = pcall(Layout)
   placing = false
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
+  if ok and not quick then pcall(SaveOrder) end
   return true
 end
 
@@ -555,7 +651,7 @@ local function Check()
     -- which also records the order the first time and picks up slow addons' tabs.
     if tab then PlaceTab(true) end
     C_Timer.After(0, function() if tab then PlaceTab(true) end end)
-    C_Timer.After(0.3, function() if tab then PlaceTab() end end)
+    C_Timer.After(0.3, function() if tab then PlaceTab(true) end end)
     C_Timer.After(1.5, function() if tab then PlaceTab() end end)
   end
   wasOnScreen = onScreen
