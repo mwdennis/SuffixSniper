@@ -275,6 +275,24 @@ end
 
 --- Our tab goes just left of TSM's tab (TSM's is shifted right to make room).
 --- Without TSM it goes after the rightmost tab.
+--- Move a frame to a single new anchor. If the game refuses (e.g. "Cannot anchor to a
+--- region dependent on it"), put the frame's previous anchors back, so a refused move never
+--- leaves a tab with no position (and therefore invisible, along with every tab anchored
+--- to it). Returns true if the new anchor took.
+local function SafeAnchor(f, point, rel, relPoint, x, y)
+  local saved = {}
+  for i = 1, f:GetNumPoints() do saved[i] = { f:GetPoint(i) } end
+  local ok = pcall(function()
+    f:ClearAllPoints()
+    f:SetPoint(point, rel, relPoint, x, y)
+  end)
+  if not ok then
+    f:ClearAllPoints()
+    for _, p in ipairs(saved) do pcall(f.SetPoint, f, unpack(p)) end
+  end
+  return ok
+end
+
 local function AnchorTab()
   local ah = AuctionHouseFrame
   local tabs = BottomTabs(ah)
@@ -285,30 +303,30 @@ local function AnchorTab()
   end
   UI.debug.row = table.concat(labels, ", ")
 
-  tab:ClearAllPoints()
+  local function Fallback(reason)
+    if #tabs > 0 and SafeAnchor(tab, "LEFT", tabs[#tabs], "RIGHT", 3, 0) then
+      UI.debug.anchor = labels[#labels] .. " (" .. reason .. ")"
+    else
+      tab:ClearAllPoints()
+      tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
+      UI.debug.anchor = "placed at bottom-left (" .. reason .. ")"
+    end
+  end
+
   if tsmIndex and tsmIndex > 1 then
     local tsm, before = tabs[tsmIndex], tabs[tsmIndex - 1]
-    tab:SetPoint("LEFT", before, "RIGHT", 3, 0)
-    -- Move TSM's tab after ours. If TSM anchored something to it in a way that makes
-    -- this a loop, the game refuses; then just put ours at the end of the row instead.
-    local ok = pcall(function()
-      tsm:ClearAllPoints()
-      tsm:SetPoint("LEFT", tab, "RIGHT", 3, 0)
-    end)
-    if ok then
+    -- Ours after the tab left of TSM, then TSM after ours. Either move can be refused if
+    -- other code anchored these tabs in a way that would make a loop; then ours goes at
+    -- the end of the row and TSM keeps its own position.
+    if SafeAnchor(tab, "LEFT", before, "RIGHT", 3, 0) and SafeAnchor(tsm, "LEFT", tab, "RIGHT", 3, 0) then
       UI.debug.anchor = labels[tsmIndex - 1] .. " (left of TSM)"
       return
     end
-    tsm:SetPoint("LEFT", before, "RIGHT", 3, 0)
-    tab:ClearAllPoints()
-    tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
-    UI.debug.anchor = labels[#labels] .. " (could not move the TSM tab)"
+    Fallback("could not move the TSM tab")
   elseif #tabs > 0 then
-    tab:SetPoint("LEFT", tabs[#tabs], "RIGHT", 3, 0)
-    UI.debug.anchor = labels[#labels] .. " (TSM tab not found)"
+    Fallback("TSM tab not found")
   else
-    tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
-    UI.debug.anchor = "none found (placed at bottom-left)"
+    Fallback("no other tabs found")
   end
 end
 
@@ -370,11 +388,7 @@ local function FitRow()
     local scale = t:GetEffectiveScale()
     SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
     if i > 1 then
-      local prev = tabs[i - 1]
-      pcall(function()
-        t:ClearAllPoints()
-        t:SetPoint("LEFT", prev, "RIGHT", gap / scale, 0)
-      end)
+      SafeAnchor(t, "LEFT", tabs[i - 1], "RIGHT", gap / scale, 0)
     end
   end
   UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
