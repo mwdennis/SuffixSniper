@@ -404,7 +404,9 @@ local function SaveOrder()
   ns.db.tabOrder = { ids = ids, gap = rowGap }
 end
 
-local function ResolveSavedOrder()
+--- requireComplete: fail unless every saved tab exists right now (used while the window is
+--- still opening, so a half-built row is never laid out).
+local function ResolveSavedOrder(requireComplete)
   local saved = ns.db and ns.db.tabOrder
   if not saved or not saved.ids then return false end
   local ah = AuctionHouseFrame
@@ -451,6 +453,7 @@ local function ResolveSavedOrder()
     end
   end
   if order[1] ~= buy or not seen[tab] or #order < 3 then return false end
+  if requireComplete and missing > 0 then return false end
   for _, t in ipairs(order) do natural[t] = natural[t] or t:GetWidth() end
   rowOrder, rowGap = order, saved.gap or 3
   -- If some saved tabs weren't there yet, try the saved order again on the settled pass
@@ -546,7 +549,7 @@ local function PlaceTab(quick)
     rowOrder = nil -- re-resolve now that late tabs should exist
   end
   if not rowOrder then
-    local ok, resolved = pcall(ResolveSavedOrder)
+    local ok, resolved = pcall(ResolveSavedOrder, quick)
     if not (ok and resolved) then
       if quick or not CaptureOrder() then return false end
     end
@@ -638,6 +641,30 @@ end
 -- out then, twice (other addons may still be adding or moving their own tabs).
 local watcher, wasOnScreen
 
+-- For a few seconds after the window opens, keep trying to lay out the row: after a reload,
+-- other addons create their tabs a moment after the window appears, and the full saved
+-- order can only be matched once they exist. Checking every couple of frames catches them
+-- as they appear, usually before they are drawn.
+local poller = CreateFrame("Frame")
+poller:Hide()
+poller:SetScript("OnUpdate", function(self, elapsed)
+  self.elapsed = self.elapsed + elapsed
+  self.sinceTry = self.sinceTry + elapsed
+  if self.elapsed > 3 or not tab then self:Hide() return end
+  if self.sinceTry < 0.03 then return end
+  self.sinceTry = 0
+  if PlaceTab(true) then
+    -- Laid out; repeat a couple more times in case something resets the tabs right after.
+    self.done = self.done + 1
+    if self.done >= 3 then self:Hide() end
+  end
+end)
+
+local function StartPoller()
+  poller.elapsed, poller.sinceTry, poller.done = 0, 1, 0
+  poller:Show()
+end
+
 local function Check()
   local onScreen = AHOnScreen()
   if onScreen and tab and wasOnScreen and not placing and TabLooksWrong() then
@@ -646,12 +673,11 @@ local function Check()
   end
   if onScreen and not wasOnScreen then
     if not tab then Setup() end
-    -- Instantly (and on the next frame, in case Blizzard or another addon resets the tabs
-    -- right after us) reapply the recorded order; then again once the window has settled,
-    -- which also records the order the first time and picks up slow addons' tabs.
+    -- Instantly, and as soon as every saved tab exists (StartPoller), lay out the known
+    -- order; then again once the window has settled, which also learns the order the
+    -- first time and picks up tabs that weren't in the saved order.
     if tab then PlaceTab(true) end
-    C_Timer.After(0, function() if tab then PlaceTab(true) end end)
-    C_Timer.After(0.3, function() if tab then PlaceTab(true) end end)
+    StartPoller()
     C_Timer.After(1.5, function() if tab then PlaceTab() end end)
   end
   wasOnScreen = onScreen
