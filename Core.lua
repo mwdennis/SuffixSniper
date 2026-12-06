@@ -93,6 +93,7 @@ local HELP = {
   "/ssn stats - purchases logged so far",
   "/ssn resethistory - clear own price history",
   "/ssn debug - show why the tab is or isn't appearing",
+  "/ssn resettabs - re-learn the auction house tab order (after adding/removing AH addons)",
 }
 
 local function ShowHelp()
@@ -109,7 +110,7 @@ local function ShowHelp()
     HELP[9],
     HELP[10]:format(s.premiumOnly and "premium only" or "all"),
     HELP[11]:format(s.qualities[3] and "on" or "off"),
-    HELP[12], HELP[13], HELP[14], HELP[15],
+    HELP[12], HELP[13], HELP[14], HELP[15], HELP[16],
   }
   for _, l in ipairs(lines) do ns.Print(l) end
 end
@@ -185,6 +186,9 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
       expected = expected + (p.expectedProfit or 0)
     end
     ns.Print(("%d purchases, %s spent, %s expected profit"):format(n, ns.Money(spent), ns.Money(expected)))
+  elseif cmd == "resettabs" then
+    ns.UI.ResetTabOrder()
+    ns.Print("Tab order forgotten - it will be re-learned the next time the auction house opens (or /reload now)")
   elseif cmd == "resethistory" then
     wipe(ns.db.history)
     ns.Print("Price history cleared")
