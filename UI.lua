@@ -275,61 +275,6 @@ end
 
 --- Our tab goes just left of TSM's tab (TSM's is shifted right to make room).
 --- Without TSM it goes after the rightmost tab.
---- Move a frame to a single new anchor. If the game refuses (e.g. "Cannot anchor to a
---- region dependent on it"), put the frame's previous anchors back, so a refused move never
---- leaves a tab with no position (and therefore invisible, along with every tab anchored
---- to it). Returns true if the new anchor took.
-local function SafeAnchor(f, point, rel, relPoint, x, y)
-  local saved = {}
-  for i = 1, f:GetNumPoints() do saved[i] = { f:GetPoint(i) } end
-  local ok = pcall(function()
-    f:ClearAllPoints()
-    f:SetPoint(point, rel, relPoint, x, y)
-  end)
-  if not ok then
-    f:ClearAllPoints()
-    for _, p in ipairs(saved) do pcall(f.SetPoint, f, unpack(p)) end
-  end
-  return ok
-end
-
-local function AnchorTab()
-  local ah = AuctionHouseFrame
-  local tabs = BottomTabs(ah)
-  local labels, tsmIndex = {}, nil
-  for i, t in ipairs(tabs) do
-    labels[i] = TabLabel(t)
-    if not tsmIndex and IsTSMTab(t) then tsmIndex = i end
-  end
-  UI.debug.row = table.concat(labels, ", ")
-
-  local function Fallback(reason)
-    if #tabs > 0 and SafeAnchor(tab, "LEFT", tabs[#tabs], "RIGHT", 3, 0) then
-      UI.debug.anchor = labels[#labels] .. " (" .. reason .. ")"
-    else
-      tab:ClearAllPoints()
-      tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2)
-      UI.debug.anchor = "placed at bottom-left (" .. reason .. ")"
-    end
-  end
-
-  if tsmIndex and tsmIndex > 1 then
-    local tsm, before = tabs[tsmIndex], tabs[tsmIndex - 1]
-    -- Ours after the tab left of TSM, then TSM after ours. Either move can be refused if
-    -- other code anchored these tabs in a way that would make a loop; then ours goes at
-    -- the end of the row and TSM keeps its own position.
-    if SafeAnchor(tab, "LEFT", before, "RIGHT", 3, 0) and SafeAnchor(tsm, "LEFT", tab, "RIGHT", 3, 0) then
-      UI.debug.anchor = labels[tsmIndex - 1] .. " (left of TSM)"
-      return
-    end
-    Fallback("could not move the TSM tab")
-  elseif #tabs > 0 then
-    Fallback("TSM tab not found")
-  else
-    Fallback("no other tabs found")
-  end
-end
-
 local function ScreenRight(f) local v = f:GetRight() return v and v * f:GetEffectiveScale() end
 
 local function TextWidth(t)
@@ -342,56 +287,6 @@ end
 local function SetTabWidth(t, width)
   if not pcall(PanelTemplates_TabResize, t, 0, width) then t:SetWidth(width) end
   if t:GetWidth() ~= width then t:SetWidth(width) end
-end
-
---- If the tab row runs past the auction house window's right edge, narrow every tab to
---- its label plus an even share of padding (so mostly-empty tabs like Buy and Sell give up
---- the most room) and chain them left to right with Blizzard's own gap.
-local MIN_PADDING = 16 -- screen pixels around each label, in total
-local function FitRow()
-  local ah = AuctionHouseFrame
-  local tabs = BottomTabs(ah, true)
-  local n = #tabs
-  if n < 2 then return end
-  -- Only touch a row that starts with Blizzard's Buy tab and includes ours.
-  local hasOurs = false
-  for _, t in ipairs(tabs) do if t == tab then hasOurs = true end end
-  if tabs[1] ~= (ah.BuyTab or ah.Tabs[1]) or not hasOurs then
-    UI.debug.fit = "skipped: tab row not recognised"
-    return
-  end
-  local ahRight = ScreenRight(ah)
-  local rowLeft = ScreenLeft(tabs[1])
-  local gap = ScreenLeft(tabs[2]) - ScreenRight(tabs[1])
-  gap = math.max(-20, math.min(10, gap))
-  local available = ahRight - rowLeft - 6
-  local rowWidth = ScreenRight(tabs[n]) - rowLeft
-  if rowWidth <= available then
-    UI.debug.fit = ("row fits (%d of %d px)"):format(rowWidth, available)
-    return
-  end
-  local textTotal = 0
-  local text = {}
-  for i, t in ipairs(tabs) do
-    text[i] = TextWidth(t)
-    textTotal = textTotal + text[i]
-  end
-  local padding = (available - textTotal - gap * (n - 1)) / n
-  padding = math.max(MIN_PADDING, padding)
-  for i = 1, n do
-    if text[i] + padding > 300 * tabs[i]:GetEffectiveScale() then
-      UI.debug.fit = "skipped: computed tab width looked wrong"
-      return
-    end
-  end
-  for i, t in ipairs(tabs) do
-    local scale = t:GetEffectiveScale()
-    SetTabWidth(t, math.floor((text[i] + padding) / scale + 0.5))
-    if i > 1 then
-      SafeAnchor(t, "LEFT", tabs[i - 1], "RIGHT", gap / scale, 0)
-    end
-  end
-  UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
 end
 
 -- Tab highlighting. Blizzard only updates the tabs in AuctionHouseFrame.Tabs, and other
@@ -417,65 +312,153 @@ end
 -- Clicking any other tab in the row (including other addons' tabs, which don't go through
 -- SetDisplayMode) closes our panel and un-highlights our tab.
 local hookedTabs = {}
-local function HookRowTabs()
-  for _, t in ipairs(BottomTabs(AuctionHouseFrame)) do
-    if not hookedTabs[t] then
+local function HookRowTabs(tabs)
+  for _, t in ipairs(tabs) do
+    if t ~= tab and not hookedTabs[t] then
       hookedTabs[t] = true
       t:HookScript("OnClick", function() UI.HidePanel() end)
     end
   end
 end
 
--- The last good layout (tab frames in order, widths, gaps), measured once the window had
--- settled. Reapplied the instant the window opens: right then, positions read from the
--- game are stale, so working the layout out from them put tabs in the wrong places.
-local cachedLayout
+--[[ Tab row layout ------------------------------------------------------------------
 
-local function RecordLayout()
-  local ah = AuctionHouseFrame
-  local tabs = BottomTabs(ah, true)
-  local hasOurs = false
-  for _, t in ipairs(tabs) do if t == tab then hasOurs = true end end
-  if #tabs < 2 or not hasOurs or tabs[1] ~= (ah.BuyTab or ah.Tabs[1]) then return end
-  local layout = {}
-  for i, t in ipairs(tabs) do
-    local scale = t:GetEffectiveScale()
-    local gap = 0
-    if i > 1 then
-      gap = (ScreenLeft(t) - ScreenRight(tabs[i - 1])) / scale
-      if gap < -20 or gap > 20 then return end -- overlapping or spread out: not a good layout
-    end
-    layout[i] = { frame = t, width = t:GetWidth(), gap = gap }
-  end
-  cachedLayout = layout
-end
+  1. The first time the window has settled, before we touch anything, record the row in
+     the order the other addons set it up (rowOrder), with our tab inserted before TSM.
+  2. Every layout detaches all tabs except Buy, then anchors each tab to the one before it
+     in that order. Every tab only points left, so no anchor loop can form, whatever the
+     other addons did (Auctionator/Waylaid tabs may hang off TSM's tab, for example).
+  3. That needs no tab positions - only label widths and the window's size - so it can
+     run the instant the window opens, and again whenever the row is found disturbed.
+---------------------------------------------------------------------------------------]]
 
+local MIN_PADDING = 16 -- screen pixels around each label, in total
+local rowOrder, rowGap
+local natural, applied = {}, {} -- tab -> width before we touched it / width we last set
 local placing = false
 
-local function ApplyCachedLayout()
-  if not cachedLayout or not tab then return end
-  placing = true
-  local prev
-  for _, entry in ipairs(cachedLayout) do
-    local t = entry.frame
-    if t:IsShown() then
-      if prev then
-        SetTabWidth(t, entry.width)
-        SafeAnchor(t, "LEFT", prev, "RIGHT", entry.gap, 0)
+local function IndexOf(list, x)
+  for i, v in ipairs(list) do if v == x then return i end end
+  return nil
+end
+
+local function DescribeOrder()
+  local labels = {}
+  for i, t in ipairs(rowOrder) do labels[i] = TabLabel(t) end
+  UI.debug.row = table.concat(labels, ", ")
+end
+
+local function CaptureOrder()
+  local ah = AuctionHouseFrame
+  local buy = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
+  local tabs = BottomTabs(ah)
+  if #tabs < 2 or tabs[1] ~= buy then return false end
+  local gap = (ScreenLeft(tabs[2]) - ScreenRight(tabs[1])) / tabs[2]:GetEffectiveScale()
+  rowGap = math.max(-20, math.min(10, gap))
+  local order = {}
+  for _, t in ipairs(tabs) do
+    if IsTSMTab(t) and not IndexOf(order, tab) then order[#order + 1] = tab end
+    order[#order + 1] = t
+    natural[t] = t:GetWidth()
+  end
+  if not IndexOf(order, tab) then order[#order + 1] = tab end
+  rowOrder = order
+  DescribeOrder()
+  return true
+end
+
+--- Tabs another addon added after we recorded the order go just before ours.
+local function AddNewTabs()
+  for _, t in ipairs(BottomTabs(AuctionHouseFrame)) do
+    if not IndexOf(rowOrder, t) then
+      table.insert(rowOrder, IndexOf(rowOrder, tab), t)
+      natural[t] = t:GetWidth()
+      DescribeOrder()
+    end
+  end
+end
+
+local function Layout()
+  local ah = AuctionHouseFrame
+  local order = {}
+  for _, t in ipairs(rowOrder) do
+    if t:IsShown() then order[#order + 1] = t end
+  end
+  local n = #order
+  if n < 2 then return end
+
+  -- Widths: natural widths if they fit; otherwise each label plus an even share of
+  -- padding, so mostly-empty tabs like Buy and Sell give up the most room.
+  local available = ScreenRight(ah) - ScreenLeft(order[1]) - 6
+  local gapPx = rowGap * order[1]:GetEffectiveScale()
+  local total = gapPx * (n - 1)
+  for _, t in ipairs(order) do total = total + (natural[t] or t:GetWidth()) * t:GetEffectiveScale() end
+  local widths = {}
+  if total <= available then
+    for i, t in ipairs(order) do widths[i] = natural[t] or t:GetWidth() end
+    UI.debug.fit = ("row fits (%d of %d px)"):format(total, available)
+  else
+    local text, textTotal = {}, 0
+    for i, t in ipairs(order) do
+      text[i] = TextWidth(t)
+      textTotal = textTotal + text[i]
+    end
+    local padding = math.max(MIN_PADDING, (available - textTotal - gapPx * (n - 1)) / n)
+    for i, t in ipairs(order) do
+      local w = math.floor((text[i] + padding) / t:GetEffectiveScale() + 0.5)
+      if w > 300 then
+        UI.debug.fit = "skipped: computed tab width looked wrong"
+        return
       end
-      prev = t
+      widths[i] = w
+    end
+    UI.debug.fit = ("narrowed %d tabs to fit %d px (padding %d px each)"):format(n, available, padding)
+  end
+
+  placing = true
+  for i = 2, n do order[i]:ClearAllPoints() end
+  for i = 1, n do
+    local t = order[i]
+    SetTabWidth(t, widths[i])
+    applied[t] = t:GetWidth()
+    if i > 1 then
+      local ok = pcall(t.SetPoint, t, "LEFT", order[i - 1], "RIGHT", rowGap, 0)
+      if not ok then t:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2) end
     end
   end
   placing = false
+  local mine = IndexOf(order, tab)
+  UI.debug.anchor = mine and mine > 1 and TabLabel(order[mine - 1]) or "?"
 end
 
-local function PlaceTab()
+--- True if the row still looks the way Layout left it: one anchor per tab (except Buy),
+--- the widths we set, and tabs running left to right without overlapping.
+local function RowIntact()
+  if not rowOrder then return true end
+  local prevRight
+  for i, t in ipairs(rowOrder) do
+    if t:IsShown() then
+      if i > 1 and t:GetNumPoints() ~= 1 then return false end
+      if applied[t] and math.abs(t:GetWidth() - applied[t]) > 1 then return false end
+      local l, r = ScreenLeft(t), ScreenRight(t)
+      if prevRight and l and l < prevRight - 25 * t:GetEffectiveScale() then return false end
+      prevRight = r
+    end
+  end
+  return true
+end
+
+--- quick = true right as the window opens: positions read then are stale, so only reapply
+--- the recorded order; recording it and picking up new tabs waits until it has settled.
+local function PlaceTab(quick)
   if not AHOnScreen() then return false end
-  placing = true
-  AnchorTab()
-  pcall(HookRowTabs)
-  local ok, err = pcall(FitRow)
-  if ok then pcall(RecordLayout) end
+  if not rowOrder then
+    if quick or not CaptureOrder() then return false end
+  elseif not quick then
+    AddNewTabs()
+  end
+  pcall(HookRowTabs, rowOrder)
+  local ok, err = pcall(Layout)
   placing = false
   if not ok then UI.debug.fit = "error: " .. tostring(err) end
   return true
@@ -484,7 +467,7 @@ end
 --- Our tab should have exactly one anchor and a tab-sized width. Anything else means some
 --- other code moved or stretched it.
 local function TabLooksWrong()
-  return tab:GetNumPoints() ~= 1 or (tab:GetWidth() or 0) > 300
+  return tab:GetNumPoints() ~= 1 or (tab:GetWidth() or 0) > 300 or not RowIntact()
 end
 
 -- If anything other than PlaceTab moves or resizes our tab, put it back on the next frame.
@@ -524,6 +507,7 @@ local function CreateTab()
   tab:HookScript("OnLeave", function() GameTooltip:Hide() end)
   if UI.debug.template == "UIPanelButtonTemplate" then tab:SetSize(110, 24) end
   pcall(PanelTemplates_TabResize, tab, 0)
+  natural[tab] = tab:GetWidth()
   -- Deliberately NOT added to AuctionHouseFrame.Tabs: Blizzard (and addons such as TSM)
   -- re-lay out every tab in that list, which added a second anchor to ours and stretched it
   -- across the screen. We position and highlight our tab ourselves.
@@ -566,12 +550,11 @@ local function Check()
   end
   if onScreen and not wasOnScreen then
     if not tab then Setup() end
-    -- Instantly: reapply the last good layout (no position reading needed), now and on
-    -- the next frame in case Blizzard or another addon resets the tabs right after us.
-    ApplyCachedLayout()
-    C_Timer.After(0, ApplyCachedLayout)
-    -- Once the window has settled: work the layout out from real positions (this also
-    -- refreshes the saved layout), and again later for addons that add tabs slowly.
+    -- Instantly (and on the next frame, in case Blizzard or another addon resets the tabs
+    -- right after us) reapply the recorded order; then again once the window has settled,
+    -- which also records the order the first time and picks up slow addons' tabs.
+    if tab then PlaceTab(true) end
+    C_Timer.After(0, function() if tab then PlaceTab(true) end end)
     C_Timer.After(0.3, function() if tab then PlaceTab() end end)
     C_Timer.After(1.5, function() if tab then PlaceTab() end end)
   end
