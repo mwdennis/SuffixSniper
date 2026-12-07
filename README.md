@@ -17,17 +17,15 @@ Both are optional; with neither installed it still works off its own scan histor
 
 ## How it decides what to buy
 
-1. **Group** every green auction by item and suffix. The suffix is found by comparing the listing's
-   name with the item's base name, so names like *Blade of Cunning* aren't misread.
-2. **Remember** the median price of each item + suffix from every full scan (14 days kept).
-3. **Value** each listing. The default `history` mode trusts its own per-suffix history once it has
-   3 days of data, then TSM, then Auctionator. `tsm` mode puts TSM first. `conservative` takes the
-   lowest of the three.
-4. **Flag** a listing when, after the 5% AH cut, it makes at least the minimum profit (5g) and is at
-   least 30% under value. Listings priced like the item's ordinary suffixes get a **base price** note:
-   that's the classic mis-listed premium green.
-5. **Premium** means on your list (`/ssn premium list`), or any suffix that the data shows selling
-   for 1.5x the item's other suffixes (marked *auto-premium*), so new Forever suffixes get picked up.
+1. **Scan.** Auctionator's full scan (either mode) hands its results to Suffix Sniper: every auction (replicate mode) or the cheapest auction of each item + suffix (summary mode).
+2. **Value each item + suffix** from:
+   - **your own sales** of that exact suffix (read from "Auction successful" mails),
+   - **per-suffix price history**: Suffix Sniper's own scans and Auctionator's history,
+   - **the TSM model**: TSM's region sale average for the plain item × the suffix's **premium**. TSM's Forever data has no suffixes, so the premium is learned across all items from Auctionator's history ("of the Monkey sells for ~3× the item's typical suffix at this item level").
+
+   In the default **blend** mode, per-suffix evidence is used on its own once it covers 7 days; with less, it's averaged with the TSM model; with none, the model is used.
+3. **Skip slow sellers.** TSM's region sale rate and sold-per-day filter out items that mostly expire unsold, and the deposits of the listings expected to expire are subtracted from the profit.
+4. **Flag** a listing when, after the AH cut and those deposits, it makes at least the minimum profit (5g) and is at least 30% under value. Listings priced like the item's ordinary suffixes get a **base price** note.
 
 ## Buying
 
@@ -46,14 +44,18 @@ Hover a row to see every price source, what the item's other suffixes sell for, 
 | `/ssn discount 40` | Minimum % under value |
 | `/ssn maxbuy 200g` | Never flag auctions above this (0 = no cap) |
 | `/ssn ahcut 15` | Use 15 for the neutral Blackwater auction house |
-| `/ssn mode history\|tsm\|conservative` | Which price to trust |
-| `/ssn source DBRegionMarketAvg` | TSM price source |
+| `/ssn mode blend` (or `history`, `model`, `conservative`) | Which price to trust |
+| `/ssn source DBRegionMarketAvg` | TSM price for the plain item (default `DBRegionSaleAvg`) |
+| `/ssn salerate 20` / `/ssn minsold 0.5` | Skip items that sell less often than this (0 = off) |
+| `/ssn deposit 15` | Estimated deposit, % of vendor price, for relisting costs |
+| `/ssn premiums [suffix]` | Learned suffix premiums |
+| `/ssn sales` | Recent sales from your mail |
 | `/ssn days 5` | Days of own history needed before it's trusted |
 | `/ssn premium add of the Skyborne` | Add a suffix to the premium list |
 | `/ssn all` | Also show non-premium suffixes |
 | `/ssn blues` | Include blue items |
 | `/ssn analyze` | Re-check the last full scan |
-| `/ssn stats` | Purchases logged and expected profit |
+| `/ssn stats` | Purchases, sales and flip profit |
 
 ## Install
 

@@ -8,7 +8,8 @@ ns.Logic = Logic
 local floor = math.floor
 
 --- Median of a list of numbers (nil for an empty list). Does not modify the input.
-function Logic.Median(values)
+--- Rounds down to whole copper unless keepFraction is set (for ratios).
+function Logic.Median(values, keepFraction)
   local n = #values
   if n == 0 then return nil end
   local t = {}
@@ -17,7 +18,8 @@ function Logic.Median(values)
   if n % 2 == 1 then
     return t[(n + 1) / 2]
   end
-  return floor((t[n / 2] + t[n / 2 + 1]) / 2)
+  local mid = (t[n / 2] + t[n / 2 + 1]) / 2
+  return keepFraction and mid or floor(mid)
 end
 
 --- Display name inside an item link: "|cff1eff00|Hitem:...|h[Bandit's Cloak of the Monkey]|h|r" -> "Bandit's Cloak of the Monkey"
@@ -109,13 +111,14 @@ end
 --- Decide whether one auction is worth buying.
 --- buyout: total buyout in copper; count: stack size; value: expected unit sale price;
 --- basePrice: what non-premium versions of the item sell for (optional);
---- s: settings { ahCut, minProfit, minDiscount, maxBuyout, baseTolerance }.
+--- s: settings { ahCut, minProfit, minDiscount, maxBuyout, baseTolerance };
+--- extraCost: expected extra cost of reselling it, e.g. relisting deposits (optional).
 --- Returns a result table, or nil when the listing is not a deal.
-function Logic.EvaluateListing(buyout, count, value, basePrice, s)
+function Logic.EvaluateListing(buyout, count, value, basePrice, s, extraCost)
   if not value or value <= 0 or not buyout or buyout <= 0 then return nil end
   count = (count and count > 0) and count or 1
   local unit = buyout / count
-  local profit = floor((value * (1 - (s.ahCut or 0.05)) - unit) * count + 0.5)
+  local profit = floor((value * (1 - (s.ahCut or 0.05)) - unit) * count - (extraCost or 0) + 0.5)
   local discount = 1 - unit / value
   if profit < (s.minProfit or 0) then return nil end
   if discount < (s.minDiscount or 0) then return nil end
@@ -133,27 +136,121 @@ function Logic.EvaluateListing(buyout, count, value, basePrice, s)
 end
 
 --- Pick the value to trust from the available sources.
---- sources: { history = n|nil, tsm = n|nil, auctionator = n|nil }
---- mode "history" (default): own per-suffix history, then Auctionator's per-suffix
---- history, then TSM (which may not tell Forever's suffixes apart).
---- mode "tsm": TSM, then history, then Auctionator.
---- mode "conservative": the lowest of all available sources.
-function Logic.ChooseValue(sources, mode)
+--- sources (any may be nil):
+---   sales        median of our own sales of this exact item + suffix (enough of them)
+---   history      our own per-suffix scan history, with historyDays
+---   auctionator  Auctionator's per-suffix price history, with auctionatorDays
+---   model        TSM's sale price for the plain item x the suffix's learned premium
+--- "Direct" evidence is about this exact item + suffix: sales, then history, then
+--- Auctionator. Modes:
+---   "blend" (default): direct evidence once it covers blendDays days; with less, the
+---       average of direct and model; with none, the model
+---   "history": direct evidence, else the model
+---   "model":   the model, else direct evidence
+---   "conservative": the lowest of all of them
+function Logic.ChooseValue(sources, mode, blendDays)
+  local direct, label, days
+  if sources.sales then
+    direct, label, days = sources.sales, "sales", math.huge
+  elseif sources.history then
+    direct, label, days = sources.history, "history", sources.historyDays or 0
+  elseif sources.auctionator then
+    direct, label, days = sources.auctionator, "auctionator", sources.auctionatorDays or 0
+  end
+  local model = sources.model
+  if model and model <= 0 then model = nil end
+
   if mode == "conservative" then
-    local best, label
-    for _, key in ipairs({ "history", "tsm", "auctionator" }) do
+    local best, bestLabel
+    for _, key in ipairs({ "sales", "history", "auctionator", "model" }) do
       local v = sources[key]
-      if v and v > 0 and (not best or v < best) then best, label = v, key end
+      if v and v > 0 and (not best or v < best) then best, bestLabel = v, key end
     end
-    return best, label
+    return best, bestLabel
+  elseif mode == "model" then
+    if model then return model, "model" end
+    return direct, label
+  elseif mode == "history" then
+    if direct then return direct, label end
+    return model, model and "model" or nil
   end
-  local order = (mode == "tsm") and { "tsm", "history", "auctionator" }
-    or { "history", "auctionator", "tsm" }
-  for _, key in ipairs(order) do
-    local v = sources[key]
-    if v and v > 0 then return v, key end
+  -- blend
+  if direct and (not model or days >= (blendDays or 7)) then return direct, label end
+  if direct and model then return floor((direct + model) / 2 + 0.5), "blend" end
+  return model, model and "model" or nil
+end
+
+--- How much more a suffix sells for than the typical suffix of the same item, learned
+--- across all items. items: { [itemID] = { band = number|nil, suffixes = { [suffix] = price } } }.
+--- Each item with at least minVariants priced suffixes gives every one of its suffixes a
+--- sample: price / median price of the item's suffixes. Returns
+--- { [suffix] = { all = median ratio, n = samples, bands = { [band] = median ratio } } },
+--- keeping only medians backed by at least minSamples samples.
+function Logic.SuffixPremiums(items, minVariants, minSamples)
+  local samples = {}
+  for _, item in pairs(items) do
+    local prices = {}
+    for _, v in pairs(item.suffixes) do prices[#prices + 1] = v end
+    if #prices >= (minVariants or 3) then
+      local mid = Logic.Median(prices, true)
+      if mid and mid > 0 then
+        for suffix, v in pairs(item.suffixes) do
+          local t = samples[suffix] or { all = {}, bands = {} }
+          samples[suffix] = t
+          local ratio = v / mid
+          t.all[#t.all + 1] = ratio
+          if item.band then
+            t.bands[item.band] = t.bands[item.band] or {}
+            table.insert(t.bands[item.band], ratio)
+          end
+        end
+      end
+    end
   end
-  return nil
+  local out = {}
+  for suffix, t in pairs(samples) do
+    if #t.all >= (minSamples or 5) then
+      local entry = { all = Logic.Median(t.all, true), n = #t.all, bands = {} }
+      for band, list in pairs(t.bands) do
+        if #list >= (minSamples or 5) then entry.bands[band] = Logic.Median(list, true) end
+      end
+      out[suffix] = entry
+    end
+  end
+  return out
+end
+
+--- The premium for a suffix at an item-level band, falling back to all item levels.
+function Logic.Premium(premiums, suffix, band)
+  local e = premiums and premiums[suffix]
+  if not e then return nil end
+  return (band and e.bands[band]) or e.all
+end
+
+--- Item levels grouped in tens (premiums differ a lot between low and high level gear).
+function Logic.LevelBand(itemLevel)
+  if not itemLevel or itemLevel <= 0 then return nil end
+  return floor(itemLevel / 10) * 10
+end
+
+--- Expected extra deposits before an item sells: with a sale rate of 25% it takes about
+--- 4 listings, i.e. 3 that expire. Rates under 5% are treated as 5%.
+function Logic.RelistCost(deposit, saleRate)
+  if not deposit or deposit <= 0 or not saleRate or saleRate <= 0 then return 0 end
+  local rate = math.max(math.min(saleRate, 1), 0.05)
+  return floor(deposit * (1 / rate - 1) + 0.5)
+end
+
+--- Does the item sell often enough? Unknown figures (nil) pass; a threshold of 0 is off.
+--- Returns ok, reason.
+function Logic.PassesSellThrough(saleRate, soldPerDay, s)
+  if saleRate and (s.minSaleRate or 0) > 0 and saleRate < s.minSaleRate then
+    return false, "sale rate"
+  end
+  if soldPerDay and (s.minSoldPerDay or 0) > 0 and soldPerDay < s.minSoldPerDay then
+    return false, "sold per day"
+  end
+  return true
 end
 
 --- "12.5" / "12g" / "12g50s" / "50s" -> copper

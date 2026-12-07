@@ -18,7 +18,7 @@ local COLUMNS = {
   { key = "note",     title = "Note",   width = 110, justify = "LEFT" },
 }
 
-local SOURCE_LABEL = { history = "own scans", tsm = "TSM", auctionator = "Auctionator" }
+local SOURCE_LABEL = { history = "own scans", auctionator = "Auctionator", model = "TSM model", blend = "blend", sales = "your sales" }
 
 -- Summary-mode results have no item link; show the item from its item key instead.
 local function SetDealTooltip(d)
@@ -58,10 +58,19 @@ local function ShowRowTooltip(row)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine("Suffix Sniper", 0.2, 1, 0.6)
   local s = d.sources or {}
-  GameTooltip:AddDoubleLine("Own scans (this suffix)", ns.Money(s.history), 1, 1, 1, 1, 1, 1)
-  GameTooltip:AddDoubleLine("TSM " .. ns.settings.tsmSource, ns.Money(s.tsm), 1, 1, 1, 1, 1, 1)
-  GameTooltip:AddDoubleLine("Auctionator history (this suffix)", ns.Money(s.auctionator), 1, 1, 1, 1, 1, 1)
-  GameTooltip:AddDoubleLine("Other suffixes of this item", ns.Money(d.base), 1, 1, 1, 1, 1, 1)
+  local function Line(left, right) GameTooltip:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1) end
+  Line("Value used (" .. (SOURCE_LABEL[d.source] or d.source or "?") .. ")", ns.Money(d.value))
+  Line("Your sales of this suffix", s.sales and (ns.Money(s.sales) .. " (" .. s.salesCount .. " sales)")
+    or ((s.salesCount or 0) > 0 and (s.salesCount .. " sale(s), not enough yet") or "-"))
+  Line("Own scans (this suffix)", s.history and (ns.Money(s.history) .. " (" .. s.historyDays .. " days)") or "-")
+  Line("Auctionator history (this suffix)", s.auctionator and (ns.Money(s.auctionator) .. " (" .. s.auctionatorDays .. " days)") or "-")
+  Line("TSM " .. ns.settings.tsmBaseSource .. " (plain item)", ns.Money(s.tsmBase))
+  Line("Suffix premium (learned)", s.premium and ("x" .. ("%.2f"):format(s.premium)) or "-")
+  Line("TSM model (plain item x premium)", ns.Money(s.model))
+  Line("Other suffixes of this item", ns.Money(d.base))
+  Line("Sale rate / sold per day (region)", (d.saleRate and ("%d%%"):format(d.saleRate * 100 + 0.5) or "?")
+    .. " / " .. (d.soldPerDay and ("%.1f"):format(d.soldPerDay) or "?"))
+  if (d.relistCost or 0) > 0 then Line("Expected relisting deposits", "-" .. ns.Money(d.relistCost)) end
   GameTooltip:AddDoubleLine("Seller", d.owner or "?", 1, 1, 1, 1, 1, 1)
   GameTooltip:Show()
 end
@@ -95,7 +104,7 @@ local function CreateRow(parent, index)
   row:SetScript("OnClick", function(self)
     selected = self.deal
     if ns.Buyer.deal and ns.Buyer.deal ~= selected and ns.Buyer.state == "ready" then
-      ns.Buyer.state, ns.Buyer.deal, ns.Buyer.result = "idle", nil, nil
+      ns.Buyer.CancelReady()
     end
     UI.Refresh()
   end)
@@ -169,7 +178,9 @@ local function CreateMainFrame()
   buttons.scan:SetPoint("BOTTOMLEFT", 10, 8)
   buttons.analyze = CreateButton(frame, "Analyze", 90, function() ns.Scanner.Analyze() end)
   buttons.analyze:SetPoint("LEFT", buttons.scan, "RIGHT", 6, 0)
-  buttons.buy = CreateButton(frame, "Buy", 160, function() ns.Buyer.Buy() end)
+  -- The Buy click calls Buyer.Buy itself (defined when the addon loads), not a wrapper,
+  -- so nothing created later can taint the purchase.
+  buttons.buy = CreateButton(frame, "Buy", 160, ns.Buyer.Buy)
   buttons.buy:SetPoint("BOTTOMRIGHT", -10, 8)
   buttons.find = CreateButton(frame, "Find", 90, function() ns.Buyer.Find(selected) end)
   buttons.find:SetPoint("RIGHT", buttons.buy, "LEFT", -6, 0)
@@ -739,11 +750,12 @@ function UI.Debug()
   ns.Print("Game interface version:", select(4, GetBuildInfo()))
   local S = ns.Scanner
   ns.Print("Full scan: last data received", S.lastDataAt and (math.floor((GetServerTime() - S.lastDataAt) / 60) .. " min ago") or "not this session",
-    "| cooldown left", S.Clock(S.CooldownLeft()),
-    "| auctions held by the game now", C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or "?",
-    "| waiting:", S.waitingSince and (math.floor(GetTime() - S.waitingSince) .. "s") or "no")
-  ns.Print("Scan source:", S.ModeLabel(), "| listening to Auctionator:", S.auctionatorHooked and "yes" or ("no " .. (S.auctionatorError or "")),
-    "| Auctionator scan running:", S.auctionatorScan or "no")
+    "- cooldown left", S.Clock(S.CooldownLeft()),
+    "- auctions held by the game now", C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or "?",
+    "- waiting:", S.waitingSince and (math.floor(GetTime() - S.waitingSince) .. "s") or "no")
+  ns.Print("Scan source:", S.ModeLabel(), "- listening to Auctionator:", S.auctionatorHooked and "yes" or ("no " .. (S.auctionatorError or "")),
+    "- Auctionator scan running:", S.auctionatorScan or "no")
+  if ns.Buyer.Debug then ns.Buyer.Debug() end
 end
 
 function UI.Open()
