@@ -4,6 +4,7 @@
 
 - **Competing listings count.** A deal's resale price is now the lower of its value and just under the cheapest other listing of the same item + suffix (`/ssn undercut`, default 1s), and profit is worked out from that. Replicate scans see every listing; for summary scans, **Find** loads them and rechecks the deal, warning before you buy if the others make it unprofitable
 - The deal list's Value column is now **Resell at**; the Note column shows how many others are listed and from what price. Note stretches to the panel's edge with shorter wording ("base", "2 from 14g"), and the row tooltip has the full notes
+- **Always blend** (new default): whenever per-suffix history (Auctionator's or your scans) and the TSM model both exist, the value is their average, since history is asking prices and the model is based on actual sales. Your own sales of a suffix still stand alone. `/ssn blenddays 7` restores "history alone after 7 days"
 - **Price advice on item tooltips** for suffixed greens anywhere (bags, links, the AH): suggested listing price, value and its source, the lowest listed price and how many (from the last scan or Find), and what you paid if you bought it with Suffix Sniper, with the profit at that price (`/ssn tooltip` turns it off)
 
 ## v0.1.8

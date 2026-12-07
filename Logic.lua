@@ -143,8 +143,9 @@ end
 ---   model        TSM's sale price for the plain item x the suffix's learned premium
 --- "Direct" evidence is about this exact item + suffix: sales, then history, then
 --- Auctionator. Modes:
----   "blend" (default): direct evidence once it covers blendDays days; with less, the
----       average of direct and model; with none, the model
+---   "blend" (default): your own sales alone when there are enough; otherwise the average
+---       of the per-suffix history and the model when both exist, or whichever exists.
+---       With blendDays > 0, history covering that many days is used alone instead.
 ---   "history": direct evidence, else the model
 ---   "model":   the model, else direct evidence
 ---   "conservative": the lowest of all of them
@@ -175,7 +176,8 @@ function Logic.ChooseValue(sources, mode, blendDays)
     return model, model and "model" or nil
   end
   -- blend
-  if direct and (not model or days >= (blendDays or 7)) then return direct, label end
+  if direct and (label == "sales" or not model) then return direct, label end
+  if direct and (blendDays or 0) > 0 and days >= blendDays then return direct, label end
   if direct and model then return floor((direct + model) / 2 + 0.5), "blend" end
   return model, model and "model" or nil
 end

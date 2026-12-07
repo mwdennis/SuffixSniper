@@ -12,7 +12,7 @@ local DEFAULTS = {
   baseTolerance = 1.25,       -- "priced as non-premium" if <= 125% of the base price
   priceMode = "blend",        -- blend | history | model | conservative (see Logic.ChooseValue)
   tsmBaseSource = "DBRegionSaleAvg", -- TSM price for the plain item, scaled by the suffix premium
-  blendDays = 7,              -- days of per-suffix history before it's trusted on its own
+  blendDays = 0,              -- 0 = always average history with the TSM model; n = trust history alone after n days
   minHistoryDays = 3,         -- days of per-suffix history before it's used at all
   historyDays = 14,           -- days of history to use (and of own data to keep)
   minPremiumSamples = 5,      -- items needed to learn a suffix's premium
@@ -91,6 +91,11 @@ ns.On("ADDON_LOADED", function(name)
     st.tsmSource = nil
     st.version = 2
   end
+  -- v0.1.9: always blend by default (was: history alone after 7 days).
+  if st.version < 3 then
+    if st.blendDays == 7 then st.blendDays = 0 end
+    st.version = 3
+  end
 end)
 
 -- Slash commands -----------------------------------------------------------
@@ -102,7 +107,7 @@ local function ShowHelp()
   for _, l in ipairs({
     "/ssn - open the Suffix Sniper tab (at the auction house)",
     "Deals: |cffffffff/ssn minprofit <gold>|r (now " .. ns.Money(s.minProfit) .. "), |cffffffff/ssn discount <%>|r (now " .. Pct(s.minDiscount) .. "), |cffffffff/ssn maxbuy <gold>|r (now " .. (s.maxBuyout > 0 and ns.Money(s.maxBuyout) or "none") .. "), |cffffffff/ssn ahcut <%>|r (now " .. Pct(s.ahCut) .. ")",
-    "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (now " .. s.blendDays .. ")",
+    "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (0 = always average history with the TSM model, now " .. s.blendDays .. ")",
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn deposit <% of vendor price>|r (now " .. Pct(s.depositPct) .. ") - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. ")",
@@ -188,7 +193,7 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     ns.Print("TSM price for the plain item set to", rest)
   elseif cmd == "days" or cmd == "blenddays" then
     local n = tonumber(rest)
-    if not n or n < 1 then return ns.Print("Give a number of days") end
+    if not n or n < (cmd == "blenddays" and 0 or 1) then return ns.Print("Give a number of days") end
     if cmd == "days" then s.minHistoryDays = math.floor(n) else s.blendDays = math.floor(n) end
     ns.Print(cmd, "set to", math.floor(n))
   elseif cmd == "premium" then
