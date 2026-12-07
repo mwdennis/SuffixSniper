@@ -149,7 +149,10 @@ end
 ---   "history": direct evidence, else the model
 ---   "model":   the model, else direct evidence
 ---   "conservative": the lowest of all of them
-function Logic.ChooseValue(sources, mode, blendDays)
+---   Guard (blend and history modes): per-suffix history more than guardRatio x the model
+---       is treated as unreliable (typically one seller's asking price that never sells),
+---       and the model is used instead, labelled "uncertain". 0 turns the guard off.
+function Logic.ChooseValue(sources, mode, blendDays, guardRatio)
   local direct, label, days
   if sources.sales then
     direct, label, days = sources.sales, "sales", math.huge
@@ -160,6 +163,10 @@ function Logic.ChooseValue(sources, mode, blendDays)
   end
   local model = sources.model
   if model and model <= 0 then model = nil end
+  if direct and model and label ~= "sales" and (guardRatio or 0) > 0 and direct > model * guardRatio
+      and mode ~= "conservative" and mode ~= "model" then
+    return model, "uncertain"
+  end
 
   if mode == "conservative" then
     local best, bestLabel
@@ -233,6 +240,18 @@ function Logic.ItemPremium(prices, suffix, minVariants)
   local mid = Logic.Median(all, true)
   if not mid or mid <= 0 then return nil end
   return prices[suffix] / mid
+end
+
+--- Combine this item's own premium (backed by itemDays days of data) with the premium
+--- across all items, weighing the cross-item one like priorDays days of data. Done on a
+--- log scale, so 8x and 2x meet at 4x rather than 5x. With little data of its own (one
+--- seller's prices for a few days) an item stays near the typical premium.
+function Logic.ShrinkPremium(itemPremium, itemDays, crossPremium, priorDays)
+  if not itemPremium or itemPremium <= 0 then return crossPremium end
+  if not crossPremium or crossPremium <= 0 then return itemPremium end
+  local n, k = itemDays or 0, priorDays or 7
+  if n + k <= 0 then return itemPremium end
+  return math.exp((n * math.log(itemPremium) + k * math.log(crossPremium)) / (n + k))
 end
 
 --- The premium for a suffix at an item-level band, falling back to all item levels.

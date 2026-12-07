@@ -96,8 +96,10 @@ function Pricing.AuctionatorHistoryByKey(dbKey, minDays)
   local values = {}
   for _, entry in ipairs(history) do -- newest first
     if #values >= ns.settings.historyDays then break end
-    if tonumber(entry.rawDay) ~= today and entry.maxSeen then
-      values[#values + 1] = entry.maxSeen
+    -- The day's lowest listing price (see EntryValue).
+    local price = entry.minSeen or entry.maxSeen
+    if tonumber(entry.rawDay) ~= today and price then
+      values[#values + 1] = price
     end
   end
   if #values < (minDays or 1) then return nil, #values end
@@ -123,8 +125,11 @@ local function ItemLevelBand(itemID)
 end
 
 --- Median of an Auctionator entry's daily prices over recent days, not counting today.
+--- Each day counts its lowest listing price (l, kept when it differs from h; else h), so a
+--- seller relisting high day after day sways it less. Returns value, days.
 local function EntryValue(entry, today, minDays)
   if type(entry) ~= "table" or type(entry.h) ~= "table" then return nil end
+  local lows = type(entry.l) == "table" and entry.l or {}
   local days = {}
   for day in pairs(entry.h) do
     local d = tonumber(day)
@@ -134,9 +139,10 @@ local function EntryValue(entry, today, minDays)
   table.sort(days, function(a, b) return a > b end)
   local values = {}
   for i = 1, math.min(#days, ns.settings.historyDays) do
-    values[i] = entry.h[tostring(days[i])] or entry.h[days[i]]
+    local key = tostring(days[i])
+    values[i] = lows[key] or lows[days[i]] or entry.h[key] or entry.h[days[i]]
   end
-  return Logic.Median(values)
+  return Logic.Median(values), #values
 end
 
 function Pricing.RebuildPremiums()
@@ -198,18 +204,18 @@ end)
 local itemPrices = {}
 local function ItemSuffixPrices(itemID)
   local cached = itemPrices[itemID]
-  if cached and GetTime() - cached.time < 300 then return cached.prices end
+  if cached and GetTime() - cached.time < 300 then return cached.prices, cached.days end
   local db = AuctionatorDB()
   local labels = type(Auctionator) == "table" and Auctionator.Utilities and Auctionator.Utilities.SuffixLabels
   if not db or type(db.db) ~= "table" or type(labels) ~= "table" then return nil end
   local today = AuctionatorToday()
-  local prices = {}
+  local prices, days = {}, {}
   for index, label in ipairs(labels) do
-    local value = EntryValue(db.db["gr:" .. itemID .. ":" .. index], today, 2)
-    if value and value > 0 then prices[label] = value end
+    local value, n = EntryValue(db.db["gr:" .. itemID .. ":" .. index], today, 2)
+    if value and value > 0 then prices[label], days[label] = value, n end
   end
-  itemPrices[itemID] = { time = GetTime(), prices = prices }
-  return prices
+  itemPrices[itemID] = { time = GetTime(), prices = prices, days = days }
+  return prices, days
 end
 
 --- Model value: TSM's sale price for the plain item x this suffix's premium. The premium
@@ -220,11 +226,19 @@ end
 --- Returns value, tsmBase, premium, premiumKind ("this item" / "all items"); any may be nil.
 function Pricing.Model(itemID, suffix)
   local base = Pricing.TSMBase(itemID)
-  local premium = Logic.ItemPremium(ItemSuffixPrices(itemID), suffix, 3)
-  local kind = premium and "this item"
-  if not premium then
-    premium = Logic.Premium(Pricing.premiums, suffix, ItemLevelBand(itemID))
-    kind = premium and "all items"
+  local prices, days = ItemSuffixPrices(itemID)
+  local own = Logic.ItemPremium(prices, suffix, 3)
+  -- The typical premium across all items and levels (per-level figures are easily skewed
+  -- by a few high asks); the item's own premium counts for more the more days back it.
+  local cross = Logic.Premium(Pricing.premiums, suffix, nil)
+  local premium = Logic.ShrinkPremium(own, days and days[suffix], cross, ns.settings.premiumPriorDays)
+  local kind
+  if own and cross then
+    kind = ("this item x%.1f over %d days, all items x%.1f"):format(own, days[suffix] or 0, cross)
+  elseif own then
+    kind = "this item"
+  elseif cross then
+    kind = "all items"
   end
   if base and premium then return math.floor(base * premium + 0.5), base, premium, kind end
   return nil, base, premium, kind
@@ -296,6 +310,6 @@ function Pricing.Value(itemID, suffix, fullName)
     sales = sales, salesCount = salesCount,
     model = model, tsmBase = tsmBase, premium = premium, premiumKind = premiumKind,
   }
-  local value, source = Logic.ChooseValue(sources, s.priceMode, s.blendDays)
+  local value, source = Logic.ChooseValue(sources, s.priceMode, s.blendDays, s.guardRatio)
   return value, source, sources
 end
