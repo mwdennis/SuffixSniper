@@ -298,7 +298,13 @@ local function OnOff(on) return on and "|cff40ff40on|r" or "|cffff4040off|r" end
 local SETTING_BOXES = {
   { function() return "TSM: " .. OnOff(ns.Pricing.HasTSM()) end, "TradeSkillMaster price data", col = 1, row = 1 },
   { function() return "Auctionator: " .. OnOff(ns.Pricing.HasAuctionator()) end, "Auctionator scans and price history", col = 1, row = 2 },
-  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative", col = 2, row = 1, span = true },
+  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative", col = 2, row = 1 },
+  { function()
+      if not ns.Pricing.HasAuctionator() then return "Scan: own replicate" end
+      return "Scan: " .. (ns.Scanner.UsesSummaryMode() and "summary" or "replicate")
+    end, "Auctionator's full scan mode (its replicate scan option). Replicate: every listing's price,"
+    .. " so sets show right after a scan; once per 15 minutes. Summary: cheapest price per item only;"
+    .. " sets show after Find.", col = 2, row = 2 },
   { function() return "Min profit: " .. ns.Money(ns.settings.minProfit) end, "/ssn minprofit <gold>", col = 3, row = 1 },
   { function() return "Max buy: " .. (ns.settings.maxBuyout > 0 and ns.Money(ns.settings.maxBuyout) or "none") end, "/ssn maxbuy <gold> (0 = no cap)", col = 3, row = 2 },
   { function() return ("Min under: %d%%"):format(ns.settings.minDiscount * 100 + 0.5) end, "/ssn discount <percent>", col = 4, row = 1 },
@@ -362,7 +368,7 @@ local function CreateMainFrame()
     box.getText = def[1]
     box:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-      GameTooltip:SetText(def[2], 1, 1, 1)
+      GameTooltip:SetText(def[2], 1, 1, 1, 1, true)
       GameTooltip:Show()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
