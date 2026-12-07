@@ -116,6 +116,7 @@ function Buyer.CheckCompetition(deal, best, listings)
   local r = Logic.EvaluateListing(best.buyoutAmount, 1, resale, deal.base, s, deal.relistCost)
   deal.resale, deal.competitorPrice, deal.others = resale, others[1], #others
   deal.otherPrices = others
+  deal.link = deal.link or best.itemLink -- the exact auction, for the row tooltip
   local found = ("Found at %s."):format(ns.Money(best.buyoutAmount))
   if r then
     deal.profit, deal.discount = r.profit, r.discount

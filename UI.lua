@@ -23,6 +23,11 @@ local SOURCE_LABEL = { history = "own scans", auctionator = "Auctionator", model
 -- Summary-mode results have no item link; show the item from its item key instead.
 local function SetDealTooltip(d)
   if d.link then return GameTooltip:SetHyperlink(d.link) end
+  -- Summary-scan deals before Find: a link built from the suffix shows its stats.
+  if d.previewLink and pcall(GameTooltip.SetHyperlink, GameTooltip, d.previewLink) then
+    GameTooltip:AddLine("Stats for this suffix; after Find, the exact auction's.", 0.6, 0.6, 0.6, true)
+    return
+  end
   local k = d.itemKey
   if k and GameTooltip.SetItemKey and pcall(GameTooltip.SetItemKey, GameTooltip, k.itemID, k.itemLevel, k.itemSuffix) then return end
   GameTooltip:SetItemByID(d.itemID)
