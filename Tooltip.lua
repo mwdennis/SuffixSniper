@@ -60,8 +60,22 @@ local function AddAdvice(tooltip, link)
   else
     tooltip:AddLine("|cff33ff99Suffix Sniper|r")
   end
+  local function Line(left, right) tooltip:AddDoubleLine(left, right, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end
+  -- When others are listed well under the value, undercutting them sells fastest, but
+  -- holding out may get more.
+  if resale and v.value and resale < v.value * 0.85 then
+    tooltip:AddDoubleLine("  Worth, if you can wait", ns.Money(v.value), 0.8, 0.8, 0.8, 1, 0.82, 0)
+  end
   if v.value then
-    tooltip:AddDoubleLine("  Value (" .. (SOURCE[v.source] or v.source or "?") .. ")", ns.Money(v.value), 0.8, 0.8, 0.8, 0.8, 0.8, 0.8)
+    Line("  Value (" .. (SOURCE[v.source] or v.source or "?") .. ")", ns.Money(v.value))
+    local src = v.sources or {}
+    if src.sales then Line("    Your sales (" .. src.salesCount .. ")", ns.Money(src.sales)) end
+    if src.history then Line("    Own scans (" .. src.historyDays .. " days)", ns.Money(src.history)) end
+    if src.auctionator then Line("    Auctionator history (" .. src.auctionatorDays .. " days)", ns.Money(src.auctionator)) end
+    if src.model then
+      Line(("    TSM model: %s x%.1f (%s)"):format(ns.Money(src.tsmBase), src.premium, src.premiumKind or "learned"),
+        ns.Money(src.model))
+    end
   end
   if market then
     local listed

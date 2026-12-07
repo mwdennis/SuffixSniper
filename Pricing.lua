@@ -194,13 +194,41 @@ ns.On("PLAYER_LOGIN", function()
   C_Timer.After(5, function() pcall(Pricing.RebuildPremiums) end)
 end)
 
---- Model value: TSM's sale price for the plain item x this suffix's premium.
---- Returns value, tsmBase, premium (any may be nil).
+--- This item's own suffix prices from Auctionator's history (cached per session for a
+--- few minutes), for the item-specific premium.
+local itemPrices = {}
+local function ItemSuffixPrices(itemID)
+  local cached = itemPrices[itemID]
+  if cached and GetTime() - cached.time < 300 then return cached.prices end
+  local db = AuctionatorDB()
+  local labels = type(Auctionator) == "table" and Auctionator.Utilities and Auctionator.Utilities.SuffixLabels
+  if not db or type(db.db) ~= "table" or type(labels) ~= "table" then return nil end
+  local today = AuctionatorToday()
+  local prices = {}
+  for index, label in ipairs(labels) do
+    local value = EntryValue(db.db["gr:" .. itemID .. ":" .. index], today, 2)
+    if value and value > 0 then prices[label] = value end
+  end
+  itemPrices[itemID] = { time = GetTime(), prices = prices }
+  return prices
+end
+
+--- Model value: TSM's sale price for the plain item x this suffix's premium. The premium
+--- comes from this item's own suffix prices when Auctionator has them (3+ priced suffixes);
+--- otherwise from what the suffix fetches across all items at this item level. (The
+--- cross-item figure can be far off for a given item: at level 60, a few Shadow Wrath
+--- listings asking 100-200g pushed it to ~39x, while on High Councillor's Gloves it's 8.4x.)
+--- Returns value, tsmBase, premium, premiumKind ("this item" / "all items"); any may be nil.
 function Pricing.Model(itemID, suffix)
   local base = Pricing.TSMBase(itemID)
-  local premium = Logic.Premium(Pricing.premiums, suffix, ItemLevelBand(itemID))
-  if base and premium then return math.floor(base * premium + 0.5), base, premium end
-  return nil, base, premium
+  local premium = Logic.ItemPremium(ItemSuffixPrices(itemID), suffix, 3)
+  local kind = premium and "this item"
+  if not premium then
+    premium = Logic.Premium(Pricing.premiums, suffix, ItemLevelBand(itemID))
+    kind = premium and "all items"
+  end
+  if base and premium then return math.floor(base * premium + 0.5), base, premium, kind end
+  return nil, base, premium, kind
 end
 
 local function ItemHistory(itemID)
@@ -262,12 +290,12 @@ function Pricing.Value(itemID, suffix, fullName)
   local auctionator, auctionatorDays = Pricing.AuctionatorHistory(itemID, suffix)
   local sales, salesCount = nil, 0
   if ns.Sales then sales, salesCount = ns.Sales.Value(fullName) end
-  local model, tsmBase, premium = Pricing.Model(itemID, suffix)
+  local model, tsmBase, premium, premiumKind = Pricing.Model(itemID, suffix)
   local sources = {
     history = history, historyDays = historyDays,
     auctionator = auctionator, auctionatorDays = auctionatorDays,
     sales = sales, salesCount = salesCount,
-    model = model, tsmBase = tsmBase, premium = premium,
+    model = model, tsmBase = tsmBase, premium = premium, premiumKind = premiumKind,
   }
   local value, source = Logic.ChooseValue(sources, s.priceMode, s.blendDays)
   return value, source, sources

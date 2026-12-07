@@ -177,6 +177,20 @@ describe("SuffixPremiums", function()
   end)
 end)
 
+describe("ItemPremium", function()
+  it("uses this item's own suffix prices", function()
+    -- High Councillor's Gloves: Shadow Wrath ~25g14s, ordinary suffixes ~2g95s
+    local prices = { ["of Shadow Wrath"] = 251400, ["of Intellect"] = 29500, ["of Spirit"] = 29500,
+      ["of the Owl"] = 29500, ["of Stamina"] = 29200 }
+    local p = Logic.ItemPremium(prices, "of Shadow Wrath", 3)
+    assert.is_true(p > 8.4 and p < 8.6)
+  end)
+  it("needs the suffix and enough priced suffixes", function()
+    assert.is_nil(Logic.ItemPremium({ a = 1, b = 2, c = 3 }, "d", 3))
+    assert.is_nil(Logic.ItemPremium({ a = 1, b = 2 }, "a", 3))
+  end)
+end)
+
 describe("LevelBand", function()
   it("groups item levels in tens", function()
     assert.are.equal(30, Logic.LevelBand(37))

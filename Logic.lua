@@ -222,6 +222,19 @@ function Logic.SuffixPremiums(items, minVariants, minSamples)
   return out
 end
 
+--- This item's own premium for a suffix: its price / the median price of the item's
+--- priced suffixes. prices: { [suffix] = price }. nil without the suffix's price or with
+--- fewer than minVariants priced suffixes.
+function Logic.ItemPremium(prices, suffix, minVariants)
+  if not prices or not prices[suffix] then return nil end
+  local all = {}
+  for _, v in pairs(prices) do all[#all + 1] = v end
+  if #all < (minVariants or 3) then return nil end
+  local mid = Logic.Median(all, true)
+  if not mid or mid <= 0 then return nil end
+  return prices[suffix] / mid
+end
+
 --- The premium for a suffix at an item-level band, falling back to all item levels.
 function Logic.Premium(premiums, suffix, band)
   local e = premiums and premiums[suffix]
