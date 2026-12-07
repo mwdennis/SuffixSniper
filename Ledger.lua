@@ -215,11 +215,11 @@ function Ledger.PrintMismatches()
     for _, a in ipairs(list) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
   end
   local held = st and st.heldByName or {}
-  local names = {}
-  for name in pairs(held) do names[name] = true end
-  for name in pairs(onAH) do names[name] = true end
+  local all = {}
+  for name in pairs(held) do all[name] = true end
+  for name in pairs(onAH) do all[name] = true end
   local rows = {}
-  for name in pairs(names) do
+  for name in pairs(all) do
     if (held[name] or 0) ~= (onAH[name] or 0) then rows[#rows + 1] = name end
   end
   table.sort(rows)
