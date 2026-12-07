@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.13
+
+- **Auctionator's Selling tab uses the "list at" price** for suffixed greens: after Auctionator searches the item's current listings, Suffix Sniper sets the price to the item's value, capped just under the cheapest *other* listing of the same suffix (yours don't count), and says so in chat. Items without a value keep Auctionator's price. `/ssn autoprice` turns it off
+
 ## v0.1.12
 
 More robust values, so one seller's high asking prices can't make a bad buy look like a deal (e.g. Master's Leggings of the Prophet valued at 97g from ~6 days of a single 125-150g listing, while "of the Prophet" typically fetches ~1.3x):

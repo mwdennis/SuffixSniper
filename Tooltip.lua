@@ -36,24 +36,40 @@ end
 local SOURCE = { history = "own scans", auctionator = "Auctionator history", model = "TSM model",
   blend = "Auctionator/TSM blend", sales = "your sales", uncertain = "TSM model; history looks unreliable" }
 
+--- Listing advice for a suffixed green (or blue, if enabled), or nil for anything else.
+--- lowestOther: the cheapest competing listing if known right now (else the last scan's).
+--- Returns { name, itemID, suffix, value, source, sources, market, resale }.
+function ns.Advice(link, lowestOther)
+  if not ns.db or type(link) ~= "string" then return nil end
+  local itemID = Logic.ItemIDFromLink(link)
+  local name = Logic.NameFromLink(link)
+  if not itemID or not name then return nil end
+  local quality = select(3, C_Item.GetItemInfo(link))
+  if not ns.settings.qualities[quality] then return nil end
+  local suffix = Logic.ParseSuffix(name, C_Item.GetItemNameByID(itemID))
+  if not suffix then return nil end
+  local v = ValueFor(itemID, suffix, name)
+  local market = ns.db.market[name]
+  local lowest = lowestOther
+  if lowest == nil then lowest = market and market.lowest end
+  return {
+    name = name, itemID = itemID, suffix = suffix,
+    value = v.value, source = v.source, sources = v.sources, market = market,
+    resale = Logic.ResalePrice(v.value, lowest, ns.settings.undercut),
+  }
+end
+
 local function AddAdvice(tooltip, link)
   if not ns.db or not ns.settings.tooltip or type(link) ~= "string" then return end
   local owner = tooltip:GetOwner()
   if owner and owner.deal then return end -- a deal row: its own tooltip has the details
-  local itemID = Logic.ItemIDFromLink(link)
-  local name = Logic.NameFromLink(link)
-  if not itemID or not name then return end
-  local quality = select(3, C_Item.GetItemInfo(link))
-  if not ns.settings.qualities[quality] then return end
-  local suffix = Logic.ParseSuffix(name, C_Item.GetItemNameByID(itemID))
-  if not suffix then return end
-
-  local v = ValueFor(itemID, suffix, name)
-  local market = ns.db.market[name]
+  local advice = ns.Advice(link)
+  if not advice then return end
+  local name, v, market = advice.name, advice, advice.market
   local purchase = LastPurchase(name)
   if not v.value and not market and not purchase then return end
 
-  local resale = Logic.ResalePrice(v.value, market and market.lowest, ns.settings.undercut)
+  local resale = advice.resale
   tooltip:AddLine(" ")
   if resale then
     tooltip:AddDoubleLine("|cff33ff99Suffix Sniper:|r list at", ns.Money(resale), 1, 1, 1, 1, 1, 1)
