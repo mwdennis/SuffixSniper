@@ -172,6 +172,54 @@ local function CreateButton(parent, text, width, onClick)
   return b
 end
 
+-- Raised tab like the auction house's (and Auctionator's) column headers: the WhoFrame
+-- column-tab texture in three slices, so it stretches to any width.
+local TAB_TEXTURE = "Interface\\FriendsFrame\\WhoFrame-ColumnTabs"
+local function MakeTab(parent, height)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(height)
+  local left = b:CreateTexture(nil, "BACKGROUND")
+  left:SetTexture(TAB_TEXTURE)
+  left:SetTexCoord(0, 0.078125, 0, 0.59375)
+  left:SetSize(5, height)
+  left:SetPoint("TOPLEFT")
+  local right = b:CreateTexture(nil, "BACKGROUND")
+  right:SetTexture(TAB_TEXTURE)
+  right:SetTexCoord(0.90625, 0.96875, 0, 0.59375)
+  right:SetSize(4, height)
+  right:SetPoint("TOPRIGHT")
+  local middle = b:CreateTexture(nil, "BACKGROUND")
+  middle:SetTexture(TAB_TEXTURE)
+  middle:SetTexCoord(0.078125, 0.90625, 0, 0.59375)
+  middle:SetPoint("TOPLEFT", left, "TOPRIGHT")
+  middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+  b:SetHighlightTexture("Interface\\PaperDollInfoFrame\\UI-Character-Tab-Highlight", "ADD")
+  b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  return b
+end
+
+-- Small arrow on the sorted column: down = highest first, up = lowest first.
+local function MakeSortArrow(header)
+  local arrow = header:CreateTexture(nil, "OVERLAY")
+  if not pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow", true) then
+    arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
+    arrow:SetSize(9, 8)
+  end
+  arrow:Hide()
+  return arrow
+end
+
+-- The settings shown in boxes along the top, and the command that changes each.
+local SETTING_BOXES = {
+  { function() return "TSM: " .. (ns.Pricing.HasTSM() and "|cff40ff40on|r" or "|cffff4040off|r") end, "TradeSkillMaster price data" },
+  { function() return "Auctionator: " .. (ns.Pricing.HasAuctionator() and "|cff40ff40on|r" or "|cffff4040off|r") end, "Auctionator scans and price history" },
+  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative" },
+  { function() return "Min profit: " .. ns.Money(ns.settings.minProfit) end, "/ssn minprofit <gold>" },
+  { function() return "Max buy: " .. (ns.settings.maxBuyout > 0 and ns.Money(ns.settings.maxBuyout) or "none") end, "/ssn maxbuy <gold> (0 = no cap)" },
+  { function() return ("Min under: %d%%"):format(ns.settings.minDiscount * 100 + 0.5) end, "/ssn discount <percent>" },
+  { function() return ("Markup: %d%%"):format(ns.settings.markup * 100 + 0.5) end, "/ssn markup <percent> (Auctionator Selling tab)" },
+}
+
 local function CreateMainFrame()
   local ah = AuctionHouseFrame
   frame = CreateFrame("Frame", "SuffixSniperFrame", ah)
@@ -186,33 +234,59 @@ local function CreateMainFrame()
   bg:SetAllPoints()
   bg:SetColorTexture(0.04, 0.04, 0.05, 1)
 
-  -- The window title says "Suffix Sniper" while our tab is open; this line sits right
-  -- of the character portrait, which overlaps the panel's top-left corner.
-  frame.sources = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  frame.sources:SetPoint("TOPLEFT", 64, -12)
+  -- Setting boxes along the top, right of the character portrait (which overlaps the
+  -- panel's top-left corner). The window title says "Suffix Sniper" while our tab is open.
+  frame.settingBoxes = {}
+  local prev
+  for i, def in ipairs(SETTING_BOXES) do
+    local box = MakeTab(frame, 22)
+    box.text:SetPoint("CENTER")
+    box.text:SetFontObject("GameFontHighlightSmall")
+    if prev then box:SetPoint("LEFT", prev, "RIGHT", 4, 0) else box:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -6) end
+    box.getText = def[1]
+    box:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+      GameTooltip:SetText(def[2], 1, 1, 1)
+      GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame.settingBoxes[i] = box
+    prev = box
+  end
 
-  -- Column headers (click to sort)
+  -- Column headers (click to sort) and the dividers between columns.
+  frame.headers = {}
   local x = 0
-  for _, col in ipairs(COLUMNS) do
-    local h = CreateFrame("Button", nil, frame)
-    h:SetHeight(18)
-    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -36)
+  local listTop, listBottom = -56, -58 - NUM_ROWS * ROW_HEIGHT
+  for i, col in ipairs(COLUMNS) do
+    local h = MakeTab(frame, 22)
+    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -34)
     if col.fill then
-      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -36)
+      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -34)
     else
       h:SetWidth(col.width)
     end
-    local fs = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    fs:SetPoint("LEFT", 4, 0)
-    fs:SetPoint("RIGHT", -4, 0)
-    fs:SetJustifyH(col.justify)
-    fs:SetText(col.title)
+    h.text:SetPoint("LEFT", 6, 0)
+    h.text:SetPoint("RIGHT", -16, 0)
+    h.text:SetJustifyH(col.justify)
+    h.text:SetText(col.title)
+    h.arrow = MakeSortArrow(h)
+    h.arrow:SetPoint("RIGHT", -5, 0)
+    h.key = col.key
     h:SetScript("OnClick", function()
       if sortKey == col.key then sortDesc = not sortDesc else sortKey, sortDesc = col.key, true end
       SortDeals()
       UI.Refresh()
     end)
+    frame.headers[i] = h
     x = x + (col.width or 0)
+    if not col.fill and i < #COLUMNS then
+      local line = frame:CreateTexture(nil, "ARTWORK")
+      line:SetColorTexture(0.45, 0.38, 0.22, 0.45)
+      line:SetWidth(1)
+      line:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, listTop)
+      line:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 10 + x, listBottom)
+    end
   end
 
   rows = {}
@@ -820,13 +894,17 @@ end
 
 function UI.Refresh()
   if not frame or not frame:IsShown() then return end
-  local P = ns.Pricing
-  local st = ns.settings
-  frame.sources:SetText(("TSM: %s   Auctionator: %s   Price mode: %s   Min profit: %s   Max buy: %s   Min under: %d%%   Markup: %d%%"):format(
-    P.HasTSM() and "|cff40ff40on|r" or "|cffff4040off|r",
-    P.HasAuctionator() and "|cff40ff40on|r" or "|cffff4040off|r",
-    st.priceMode, ns.Money(st.minProfit), st.maxBuyout > 0 and ns.Money(st.maxBuyout) or "none",
-    st.minDiscount * 100 + 0.5, st.markup * 100 + 0.5))
+  for _, box in ipairs(frame.settingBoxes) do
+    box.text:SetText(box.getText())
+    box:SetWidth(box.text:GetStringWidth() + 18)
+  end
+  -- Sort arrow on the sorted column only (name/price/note sort by Under %).
+  local shownKey = sortKey
+  if shownKey == "name" or shownKey == "source" or shownKey == "note" then shownKey = "discount" end
+  for _, h in ipairs(frame.headers) do
+    h.arrow:SetShown(h.key == shownKey)
+    h.arrow:SetRotation(sortDesc and math.pi or 0)
+  end
 
   local deals = ns.deals
   if selected then
