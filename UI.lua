@@ -84,6 +84,10 @@ local function NoteFor(d, long)
       or "|cffff8040uncertain|r"
   end
   if (d.count or 1) > 1 then parts[#parts + 1] = "x" .. d.count end
+  if (d.setCount or 1) > 1 then
+    parts[#parts + 1] = (long and "|cff40c0ffbuy the %d cheapest for %s, then list all at %s (profit is for all %d)|r"
+      or "|cff40c0ffbuy %d for %s|r"):format(d.setCount, ns.Money(d.setCost), ns.Money(d.resale), d.setCount)
+  end
   if (d.others or 0) > 0 then
     if d.competitorPrice then
       parts[#parts + 1] = (long and "%d other%s listed from %s" or "%d%s from %s"):format(
@@ -294,7 +298,13 @@ local function OnOff(on) return on and "|cff40ff40on|r" or "|cffff4040off|r" end
 local SETTING_BOXES = {
   { function() return "TSM: " .. OnOff(ns.Pricing.HasTSM()) end, "TradeSkillMaster price data", col = 1, row = 1 },
   { function() return "Auctionator: " .. OnOff(ns.Pricing.HasAuctionator()) end, "Auctionator scans and price history", col = 1, row = 2 },
-  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative", col = 2, row = 1, span = true },
+  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative", col = 2, row = 1 },
+  { function()
+      if not ns.Pricing.HasAuctionator() then return "Scan: own replicate" end
+      return "Scan: " .. (ns.Scanner.UsesSummaryMode() and "summary" or "replicate")
+    end, "Auctionator's full scan mode (its replicate scan option). Replicate: every listing's price,"
+    .. " so sets show right after a scan; once per 15 minutes. Summary: cheapest price per item only;"
+    .. " sets show after Find.", col = 2, row = 2 },
   { function() return "Min profit: " .. ns.Money(ns.settings.minProfit) end, "/ssn minprofit <gold>", col = 3, row = 1 },
   { function() return "Max buy: " .. (ns.settings.maxBuyout > 0 and ns.Money(ns.settings.maxBuyout) or "none") end, "/ssn maxbuy <gold> (0 = no cap)", col = 3, row = 2 },
   { function() return ("Min under: %d%%"):format(ns.settings.minDiscount * 100 + 0.5) end, "/ssn discount <percent>", col = 4, row = 1 },
@@ -358,7 +368,7 @@ local function CreateMainFrame()
     box.getText = def[1]
     box:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-      GameTooltip:SetText(def[2], 1, 1, 1)
+      GameTooltip:SetText(def[2], 1, 1, 1, 1, true)
       GameTooltip:Show()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1084,7 +1094,16 @@ function UI.Refresh()
   buttons.find:SetEnabled(selected ~= nil and B.state ~= "searching" and B.state ~= "buying")
   local ready = B.state == "ready" and B.result and B.deal == selected
   buttons.buy:SetEnabled(ready and true or false)
-  buttons.buy:SetText(ready and ("Buy " .. ns.Money(B.result.buyoutAmount)) or "Buy")
+  local label = "Buy"
+  if ready then
+    local d = B.deal
+    if d.plan and (d.setCount or 1) > 1 then
+      label = ("Buy %d/%d %s"):format((d.owned or 0) + 1, d.setCount, ns.Money(B.result.buyoutAmount))
+    else
+      label = "Buy " .. ns.Money(B.result.buyoutAmount)
+    end
+  end
+  buttons.buy:SetText(label)
   local S = ns.Scanner
   local cooldown = S.CooldownLeft()
   local busy = S.waitingSince ~= nil or S.analysing or S.auctionatorScan ~= nil

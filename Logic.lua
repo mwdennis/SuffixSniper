@@ -299,6 +299,48 @@ end
 
 --- What you can realistically resell for: the value, but no more than just under the
 --- cheapest competing listing of the same item + suffix (undercut by `undercut` copper).
+--- Which of a suffix's cheapest listings to buy. Buying the k cheapest means reselling
+--- just under the (k+1)th listing, or at the value once none are left below it, so buying
+--- several can pay when buying one doesn't. prices: unit prices of single-item listings,
+--- cheapest first. owned: units of this suffix already bought (paid for; they sell at the
+--- same resale). Every unit bought must pass EvaluateListing at that resale, and owned +
+--- bought stays within maxQty. Returns the most profitable plan
+--- { count, resale, total, cost, discount, pricedAsBase, profits }, or nil if buying
+--- doesn't pay (with units owned: if it doesn't beat stopping).
+function Logic.BuyPlan(prices, value, basePrice, s, relistCost, maxQty, owned)
+  if not value or value <= 0 or not prices or #prices == 0 then return nil end
+  owned = owned or 0
+  relistCost = relistCost or 0
+  local cut = 1 - (s.ahCut or 0.05)
+  local function OwnedNet(resale) return owned * floor(resale * cut - relistCost + 0.5) end
+  local best
+  local limit = math.min(#prices, math.max(0, (maxQty or 1) - owned))
+  for k = 1, limit do
+    local resale = Logic.ResalePrice(value, prices[k + 1], s.undercut)
+    local total, cost, profits, first = 0, 0, {}, nil
+    for i = 1, k do
+      local r = Logic.EvaluateListing(prices[i], 1, resale, basePrice, s, relistCost)
+      if not r then total = nil break end
+      first = first or r
+      profits[i] = r.profit
+      total = total + r.profit
+      cost = cost + prices[i]
+    end
+    if total then
+      total = total + OwnedNet(resale)
+      if not best or total > best.total then
+        best = { count = k, resale = resale, total = total, cost = cost, profits = profits,
+          discount = first.discount, pricedAsBase = first.pricedAsBase }
+      end
+    end
+  end
+  if best and owned > 0 then
+    local stop = OwnedNet(Logic.ResalePrice(value, prices[1], s.undercut))
+    if best.total <= stop then return nil end
+  end
+  return best
+end
+
 function Logic.ResalePrice(value, lowestCompetitor, undercut)
   if not value then return nil end
   if lowestCompetitor and lowestCompetitor > 0 then

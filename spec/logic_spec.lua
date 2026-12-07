@@ -302,6 +302,38 @@ describe("ListingPrice", function()
   end)
 end)
 
+describe("BuyPlan", function()
+  -- Mystical Orb of Fiery Wrath: value 7g 56s 76c, listed at 2g 46s 12c, 2g 62s 59c and
+  -- (say) 2g 70s; relisting deposits 46s 76c.
+  local s = { ahCut = 0.05, minProfit = 30000, minDiscount = 0.5, maxBuyout = 200000, undercut = 100 }
+  local orbs = { 24612, 26259, 27000 }
+  it("buys all three when buying one would only undercut the next", function()
+    local p = Logic.BuyPlan(orbs, 75676, nil, s, 4676, 3)
+    assert.are.equal(3, p.count)
+    assert.are.equal(75676, p.resale)
+    assert.are.equal(42604 + 40957 + 40216, p.total)
+    assert.are.equal(24612 + 26259 + 27000, p.cost)
+  end)
+  it("doesn't buy when the cap stops it short of the gap", function()
+    assert.is_nil(Logic.BuyPlan(orbs, 75676, nil, s, 4676, 2))
+  end)
+  it("buys just one when a cheap listing sits alone under the others", function()
+    local p = Logic.BuyPlan({ 20000, 70000, 72000 }, 75676, nil, s, 4676, 3)
+    assert.are.equal(1, p.count)
+    assert.are.equal(69900, p.resale)
+  end)
+  it("finishes a set it started", function()
+    local p = Logic.BuyPlan({ 26259, 27000 }, 75676, nil, s, 4676, 3, 1)
+    assert.are.equal(2, p.count)
+    assert.are.equal(75676, p.resale)
+  end)
+  it("stops when the rest no longer pays", function()
+    -- One bought; a new listing at 2g 50s appeared and the max buy is now 2g 60s.
+    local capped = { ahCut = 0.05, minProfit = 30000, minDiscount = 0.5, maxBuyout = 26000, undercut = 100 }
+    assert.is_nil(Logic.BuyPlan({ 25000, 26259, 27000 }, 75676, nil, capped, 4676, 3, 1))
+  end)
+end)
+
 describe("LowestOther", function()
   it("finds the cheapest listing other than this one", function()
     assert.are.equal(140000, Logic.LowestOther({ 120000, 140000, 140000 }, 120000))

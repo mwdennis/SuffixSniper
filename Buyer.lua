@@ -90,14 +90,25 @@ local function ProcessResults()
   Buyer.debug.results = n
   Buyer.debug.firstName = firstName
   CancelTimer()
-  if best then
-    Buyer.result = best
-    StoreReady(best.auctionID, best.buyoutAmount)
-    SetState("ready", Buyer.CheckCompetition(deal, best, listings))
+  local status, target = Buyer.CheckCompetition(deal, best, listings)
+  if target then
+    Buyer.result = target
+    StoreReady(target.auctionID, target.buyoutAmount)
+    SetState("ready", status)
+  elseif (deal.owned or 0) > 0 then
+    Buyer.FinishSet(deal, status)
   else
     SendNext()
   end
   return true
+end
+
+--- Done buying a set (all of it, or the rest stopped paying).
+function Buyer.FinishSet(deal, status)
+  RemoveDeal(deal)
+  ns.Scanner.ListingGone(deal, deal.otherPrices)
+  Buyer.deal, Buyer.result = nil, nil
+  SetState("idle", status)
 end
 
 --- Now that every listing of the item + suffix is loaded, recheck the deal against the
@@ -105,31 +116,73 @@ end
 --- and the tooltip's market record, and returns the status message.
 function Buyer.CheckCompetition(deal, best, listings)
   local s = ns.settings
-  local others = {}
-  for _, r in ipairs(listings) do
-    if r ~= best then others[#others + 1] = r.buyoutAmount / math.max(r.quantity or 1, 1) end
+  local owned = deal.owned or 0
+  table.sort(listings, function(x, y)
+    return x.buyoutAmount / math.max(x.quantity or 1, 1) < y.buyoutAmount / math.max(y.quantity or 1, 1)
+  end)
+  local prices = {}
+  for i, r in ipairs(listings) do prices[i] = r.buyoutAmount / math.max(r.quantity or 1, 1) end
+  local function Record(others)
+    ns.db.market[deal.name] = { lowest = others[1] and math.floor(others[1]), count = #others, time = GetServerTime() }
+    deal.otherPrices = others
   end
-  table.sort(others)
-  ns.db.market[deal.name] = { lowest = others[1] and math.floor(others[1]), count = #others, time = GetServerTime() }
 
-  local resale = Logic.ResalePrice(deal.value, others[1], s.undercut)
-  local r = Logic.EvaluateListing(best.buyoutAmount, 1, resale, deal.base, s, deal.relistCost)
-  deal.resale, deal.competitorPrice, deal.others = resale, others[1], #others
-  deal.otherPrices = others
-  deal.link = deal.link or best.itemLink -- the exact auction, for the row tooltip
-  local found = ("Found at %s."):format(ns.Money(best.buyoutAmount))
-  if r then
-    deal.profit, deal.discount = r.profit, r.discount
-    if #others == 0 then
-      return found .. (" No others listed - list at about %s (profit %s). Click Buy."):format(ns.Money(resale), ns.Money(r.profit))
+  -- Which of the cheapest to buy (single items only; stacks are bought one listing at a time).
+  local singles = true
+  for _, r in ipairs(listings) do if (r.quantity or 1) ~= 1 then singles = false break end end
+  local plan = singles and Logic.BuyPlan(prices, deal.value, deal.base, s, deal.relistCost, s.maxQty, owned)
+  if plan then
+    local rest = {}
+    for i = plan.count + 1, #prices do rest[#rest + 1] = prices[i] end
+    Record(rest)
+    deal.plan = plan
+    deal.resale, deal.profit, deal.discount = plan.resale, plan.total, plan.discount
+    deal.competitorPrice, deal.others = rest[1], #rest
+    deal.setCount, deal.setCost = owned + plan.count, plan.cost
+    deal.link = deal.link or listings[1].itemLink -- the exact auction, for the row tooltip
+    local target = listings[1]
+    local after = #rest == 0 and "none left" or ("next %s"):format(ns.Money(rest[1]))
+    if owned > 0 then
+      return ("Bought %d. Buy %d more for %s, then list all %d at %s (%s): profit %s. Click Buy."):format(
+        owned, plan.count, ns.Money(plan.cost), owned + plan.count, ns.Money(plan.resale), after, ns.Money(plan.total)), target
+    end
+    if plan.count > 1 then
+      return ("Buy all %d cheapest for %s, then list them at %s (%s): profit %s. Click Buy for the first."):format(
+        plan.count, ns.Money(plan.cost), ns.Money(plan.resale), after, ns.Money(plan.total)), target
+    end
+    local found = ("Found at %s."):format(ns.Money(target.buyoutAmount))
+    if #rest == 0 then
+      return found .. (" No others listed - list at about %s (profit %s). Click Buy."):format(ns.Money(plan.resale), ns.Money(plan.total)), target
     end
     return found .. (" %d other%s listed from %s - list at %s (profit %s). Click Buy."):format(
-      #others, #others == 1 and "" or "s", ns.Money(others[1]), ns.Money(resale), ns.Money(r.profit))
+      #rest, #rest == 1 and "" or "s", ns.Money(rest[1]), ns.Money(plan.resale), ns.Money(plan.total)), target
   end
+  deal.plan = nil
+
+  if owned > 0 then
+    local others = prices
+    Record(others)
+    local resale = Logic.ResalePrice(deal.value, others[1], s.undercut)
+    deal.resale = resale
+    if not others[1] then
+      return ("Bought %d - none left. List them at %s."):format(owned, ns.Money(resale)), nil
+    end
+    return ("Bought %d. Buying more no longer pays - list yours at %s (cheapest other %s)."):format(
+      owned, ns.Money(resale), ns.Money(others[1])), nil
+  end
+  if not best then return nil, nil end
+
+  -- Nothing pays: say what buying the flagged one would make, and let you buy it anyway.
+  local others = {}
+  for i, r in ipairs(listings) do if r ~= best then others[#others + 1] = prices[i] end end
+  Record(others)
+  local resale = Logic.ResalePrice(deal.value, others[1], s.undercut)
   local profit = math.floor(resale * (1 - s.ahCut) - best.buyoutAmount - (deal.relistCost or 0))
-  deal.profit = profit
+  deal.resale, deal.competitorPrice, deal.others, deal.profit = resale, others[1], #others, profit
+  deal.setCount, deal.setCost = nil, nil
+  deal.link = deal.link or best.itemLink
   return ("|cffff8040Careful:|r %d other%s listed from %s, so you'd list at %s and make only %s. Buy anyway?"):format(
-    #others, #others == 1 and "" or "s", ns.Money(others[1]), ns.Money(resale), ns.Money(profit))
+    #others, #others == 1 and "" or "s", ns.Money(others[1] or resale), ns.Money(resale), ns.Money(profit)), best
 end
 
 local function OnTimeout()
@@ -181,7 +234,9 @@ SendNext = function()
   end
   Buyer.key = key
   Buyer.resent = false
-  SetState("searching", "Looking up " .. (Buyer.deal.display or Buyer.deal.link or "item") .. "...")
+  local owned = Buyer.deal.owned or 0
+  SetState("searching", owned > 0 and ("Bought %d. Looking up the rest..."):format(owned)
+    or ("Looking up " .. (Buyer.deal.display or Buyer.deal.link or "item") .. "..."))
   Send()
 end
 
@@ -194,6 +249,12 @@ end
 function Buyer.Find(deal)
   if not deal then return end
   if Buyer.state == "searching" or Buyer.state == "buying" then return end
+  if Buyer.deal and Buyer.deal ~= deal and (Buyer.deal.owned or 0) > 0 then
+    -- Moving on from a set part-bought: it's done.
+    local old = Buyer.deal
+    RemoveDeal(old)
+    ns.Scanner.ListingGone(old, old.otherPrices)
+  end
   Buyer.deal = deal
   Buyer.result = nil
   Buyer.debug = { deal = deal, name = deal.name or Logic.NameFromLink(deal.link) }
@@ -292,11 +353,27 @@ function Buyer.OnBought()
       - p.result.buyoutAmount - (p.deal.relistCost or 0)),
   })
   while #ns.db.purchases > 500 do table.remove(ns.db.purchases, 1) end
-  RemoveDeal(p.deal)
-  ns.Scanner.ListingGone(p.deal, p.deal.otherPrices)
+  local deal = p.deal
+  local bought = ("Bought %s for %s"):format(p.result.itemLink or deal.display or "item", ns.Money(p.result.buyoutAmount))
+
+  -- Part of a set: look the item up again and plan the rest (others may have sold or
+  -- been listed since), counting what you already bought.
+  local plan = deal.plan
+  if plan and (plan.count > 1 or (deal.owned or 0) > 0) then
+    deal.owned = (deal.owned or 0) + 1
+    if plan.count > 1 then
+      Buyer.state = "idle"
+      ns.status = bought .. ". Checking the next one..."
+      return Buyer.Find(deal)
+    end
+    return Buyer.FinishSet(deal, ("%s. That's all %d - list them at %s. They'll arrive in your mailbox."):format(
+      bought, deal.owned, ns.Money(deal.resale)))
+  end
+
+  RemoveDeal(deal)
+  ns.Scanner.ListingGone(deal, deal.otherPrices)
   Buyer.deal, Buyer.result = nil, nil
-  SetState("idle", "Bought " .. (p.result.itemLink or p.deal.display or "item") .. " for "
-    .. ns.Money(p.result.buyoutAmount) .. " - it will arrive in your mailbox.")
+  SetState("idle", bought .. " - it will arrive in your mailbox.")
 end
 
 ns.On("PLAYER_MONEY", function()
