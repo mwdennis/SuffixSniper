@@ -38,7 +38,7 @@ local function SendNext()
     return SetState("idle", "That auction is gone or no longer at that price.")
   end
   Buyer.key = key
-  SetState("searching", "Looking up " .. (Buyer.deal.link or "item") .. "...")
+  SetState("searching", "Looking up " .. (Buyer.deal.display or Buyer.deal.link or "item") .. "...")
   local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }
   C_AuctionHouse.SendSearchQuery(key, sorts, true)
 end
@@ -51,7 +51,8 @@ function Buyer.Find(deal)
   -- Exact variant first (item, item level, suffix); then the plain item as a fallback,
   -- in case Forever stores suffixes differently from the legacy suffix field.
   Buyer.tries = {
-    C_AuctionHouse.MakeItemKey(deal.itemID, ItemLevel(deal.link), deal.suffixID or 0),
+    -- Summary-mode deals carry the exact item key from Auctionator's scan.
+    deal.itemKey or C_AuctionHouse.MakeItemKey(deal.itemID, ItemLevel(deal.link), deal.suffixID or 0),
     C_AuctionHouse.MakeItemKey(deal.itemID),
   }
   SendNext()
@@ -61,7 +62,7 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
   if Buyer.state ~= "searching" or not Buyer.key then return end
   if not itemKey or itemKey.itemID ~= Buyer.key.itemID then return end
   local deal = Buyer.deal
-  local wantName = Logic.NameFromLink(deal.link)
+  local wantName = deal.name or Logic.NameFromLink(deal.link)
   local best
   local n = C_AuctionHouse.GetNumItemSearchResults(Buyer.key) or 0
   for i = 1, n do
