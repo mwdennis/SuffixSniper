@@ -96,6 +96,19 @@ local function ReadInbox()
   end
 end
 
+--- Records a sale that didn't come through the AH (a trade, or one you enter by hand).
+function Sales.AddDirect(name, price, how)
+  if not ns.db or not name or not price or price <= 0 then return end
+  local sales = DB()
+  local sale = { time = GetServerTime(), name = name, price = math.floor(price), cut = 0, count = 1, via = how }
+  table.insert(sales, sale)
+  Index()[name] = Index()[name] or {}
+  table.insert(Index()[name], sale)
+  while #sales > MAX_SALES do table.remove(sales, 1) end
+  byName = nil
+  return sale
+end
+
 local pending
 ns.On("MAIL_INBOX_UPDATE", function()
   if pending then pending:Cancel() end

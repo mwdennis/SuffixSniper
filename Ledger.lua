@@ -105,6 +105,32 @@ local function ReadReturns()
   while #db.lostDeposits > 3000 do table.remove(db.lostDeposits, 1) end
 end
 
+-- Trades: a Suffix Sniper buy you hand over for gold counts as sold. The gold is split
+-- evenly over the items you gave.
+local trade
+ns.On("TRADE_SHOW", function() trade = nil end)
+ns.On("TRADE_ACCEPT_UPDATE", function()
+  local given = {}
+  for i = 1, 6 do
+    local link = GetTradePlayerItemLink(i)
+    if link then given[#given + 1] = Logic.NameFromLink(link) or false end
+  end
+  trade = { given = given, money = GetTargetTradeMoney() or 0 }
+end)
+ns.On("UI_INFO_MESSAGE", function(_, message)
+  if message ~= ERR_TRADE_COMPLETE or not trade then return end
+  local t = trade
+  trade = nil
+  if t.money <= 0 or #t.given == 0 then return end
+  local each = t.money / #t.given
+  for _, name in ipairs(t.given) do
+    if name and Ledger.IsSniperItem(name) then
+      ns.Sales.AddDirect(name, each, "trade")
+      ns.Print(("Recorded the trade of %s for %s."):format(name, ns.Money(each)))
+    end
+  end
+end)
+
 local mailTimer
 ns.On("MAIL_INBOX_UPDATE", function()
   if mailTimer then mailTimer:Cancel() end

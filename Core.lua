@@ -121,7 +121,7 @@ local function ShowHelp()
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. "), |cffffffff/ssn autoprice|r (Auctionator Selling tab price, now " .. (s.autoPrice and "on" or "off") .. "), |cffffffff/ssn markup <%>|r (up to this above value when nobody's cheaper, now " .. Pct(s.markup) .. "), |cffffffff/ssn maxqty <n>|r (buy up to this many of one suffix when buying out the cheap listings pays, now " .. s.maxQty .. ")",
-    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips)",
+    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically)",
     "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
   }) do ns.Print(l) end
 end
@@ -262,6 +262,21 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     return
   elseif cmd == "analyze" then
     ns.Scanner.Analyze()
+  elseif cmd == "sold" then
+    -- /ssn sold [item link] 21g: a sale made outside the AH.
+    local link = rest:match("(|c.-|h|r)") or rest:match("(|H.-|h.-|h)")
+    local name = link and ns.Logic.NameFromLink(link)
+    local priceText = link and rest:gsub(link:gsub("%p", "%%%0"), "") or rest
+    local price = ns.Logic.ParseGold(priceText)
+    if not name or not price then
+      return ns.Print("Shift-click the item, then the price, e.g. /ssn sold [Shin Blade of Holy Wrath] 21g")
+    end
+    if not ns.Ledger.IsSniperItem(name) then
+      return ns.Print(name, "wasn't bought with Suffix Sniper, so it isn't tracked.")
+    end
+    ns.Sales.AddDirect(name, price, "manual")
+    ns.Print(("Recorded %s as sold for %s."):format(name, ns.Money(price)))
+    return
   elseif cmd == "sales" then
     ns.Sales.PrintRecent(10)
     return
