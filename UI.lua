@@ -4,8 +4,18 @@ local _, ns = ...
 local UI = {}
 ns.UI = UI
 
-local NUM_ROWS = 16
+local MAX_ROWS = 40        -- rows created; as many as fit are shown
 local ROW_HEIGHT = 20
+local LIST_TOP = -58       -- first row's top, below the column headers
+local LIST_BOTTOM = 40     -- space kept for the buttons under the list
+local SCROLLBAR_SPACE = 22
+local visibleRows = 16
+
+-- Blizzard's auction house atlases (what the native lists and Auctionator use), with a
+-- plain fallback if an atlas doesn't exist on this client.
+local function SetAtlasOr(texture, atlas, r, g, b, a)
+  if not pcall(texture.SetAtlas, texture, atlas) then texture:SetColorTexture(r, g, b, a) end
+end
 local DISPLAY_MODE = { "SuffixSniperFrame" }
 
 local COLUMNS = {
@@ -117,30 +127,45 @@ end
 local function CreateRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(ROW_HEIGHT)
-  row:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -58 - (index - 1) * ROW_HEIGHT)
-  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -58 - (index - 1) * ROW_HEIGHT)
-  row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+  row:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, LIST_TOP - (index - 1) * ROW_HEIGHT)
+  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10 - SCROLLBAR_SPACE, LIST_TOP - (index - 1) * ROW_HEIGHT)
+
+  -- Native auction house row look: alternating stripes, hover glow, selected glow.
+  local stripe = row:CreateTexture(nil, "BACKGROUND")
+  stripe:SetAllPoints()
+  SetAtlasOr(stripe, "auctionhouse-rowstripe-" .. (index % 2 == 1 and 1 or 2), 1, 1, 1, index % 2 == 0 and 0.03 or 0)
+
+  local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+  highlight:SetAllPoints()
+  SetAtlasOr(highlight, "auctionhouse-ui-row-highlight", 1, 1, 1, 0.08)
+  highlight:SetBlendMode("ADD")
 
   -- Gold tint for suffixes you've sold before.
-  row.soldTex = row:CreateTexture(nil, "BACKGROUND", nil, -1)
+  row.soldTex = row:CreateTexture(nil, "BORDER")
   row.soldTex:SetAllPoints()
   row.soldTex:SetColorTexture(1, 0.82, 0, 0.12)
   row.soldTex:Hide()
 
-  row.selectedTex = row:CreateTexture(nil, "BACKGROUND")
+  row.selectedTex = row:CreateTexture(nil, "ARTWORK")
   row.selectedTex:SetAllPoints()
-  row.selectedTex:SetColorTexture(0.2, 0.6, 1, 0.25)
+  SetAtlasOr(row.selectedTex, "auctionhouse-ui-row-select", 0.2, 0.6, 1, 0.25)
+  row.selectedTex:SetBlendMode("ADD")
   row.selectedTex:Hide()
+
+  -- Item icon before the name, like the native list.
+  row.icon = row:CreateTexture(nil, "OVERLAY")
+  row.icon:SetSize(16, 16)
+  row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
 
   row.cells = {}
   local x = 0
   for i, col in ipairs(COLUMNS) do
-    local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("LEFT", row, "LEFT", x + 4, 0)
+    local fs = row:CreateFontString(nil, "OVERLAY", i == 1 and "GameFontHighlight" or "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", row, "LEFT", x + 4 + (i == 1 and 20 or 0), 0)
     if col.fill then
       fs:SetPoint("RIGHT", row, "RIGHT", -4, 0)
     else
-      fs:SetWidth(col.width - 8)
+      fs:SetWidth(col.width - 8 - (i == 1 and 20 or 0))
     end
     fs:SetJustifyH(col.justify)
     fs:SetWordWrap(false)
@@ -176,6 +201,16 @@ end
 -- column-tab texture in three slices, so it stretches to any width.
 local TAB_TEXTURE = "Interface\\FriendsFrame\\WhoFrame-ColumnTabs"
 local function MakeTab(parent, height)
+  -- Blizzard's own auction house column header (the one Auctionator uses too).
+  local ok, native = pcall(CreateFrame, "Button", nil, parent, "ColumnDisplayButtonShortTemplate")
+  if ok and native then
+    native:SetHeight(height)
+    native:SetText(" ")
+    native.text = native:GetFontString()
+    native.text:ClearAllPoints()
+    return native
+  end
+  -- Fallback: the WhoFrame column tab, drawn by hand.
   local b = CreateFrame("Button", nil, parent)
   b:SetHeight(height)
   local left = b:CreateTexture(nil, "BACKGROUND")
@@ -230,20 +265,36 @@ local function CreateMainFrame()
   frame:Hide()
   ah.SuffixSniperFrame = frame
 
-  local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
-  bg:SetAllPoints()
-  bg:SetColorTexture(0.04, 0.04, 0.05, 1)
+  -- The list sits in a native inset panel with the auction house's textured background;
+  -- the auction house window's own background shows around it.
+  local okInset, inset = pcall(CreateFrame, "Frame", nil, frame, "InsetFrameTemplate")
+  if not okInset or not inset then inset = CreateFrame("Frame", nil, frame) end
+  inset:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, LIST_TOP + 3)
+  inset:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -4, LIST_BOTTOM - 4)
+  local insetBg = inset:CreateTexture(nil, "BACKGROUND", nil, 1)
+  insetBg:SetPoint("TOPLEFT", 3, -3)
+  insetBg:SetPoint("BOTTOMRIGHT", -3, 3)
+  SetAtlasOr(insetBg, "auctionhouse-background-index", 0.04, 0.04, 0.05, 0.95)
+  frame.inset = inset
+
+  -- Layer above the inset for the column dividers, and above that the rows.
+  local lines = CreateFrame("Frame", nil, frame)
+  lines:SetAllPoints()
+  lines:SetFrameLevel(inset:GetFrameLevel() + 1)
+  frame.lines = lines
 
   -- Setting boxes along the top, right of the character portrait (which overlaps the
   -- panel's top-left corner). The window title says "Suffix Sniper" while our tab is open.
   frame.settingBoxes = {}
   local prev
   for i, def in ipairs(SETTING_BOXES) do
-    local box = MakeTab(frame, 22)
+    local box = MakeTab(frame, 19)
+    box.text:ClearAllPoints()
     box.text:SetPoint("CENTER")
     box.text:SetFontObject("GameFontHighlightSmall")
-    if prev then box:SetPoint("LEFT", prev, "RIGHT", 4, 0) else box:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -6) end
+    if prev then box:SetPoint("LEFT", prev, "RIGHT", 4, 0) else box:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -8) end
     box.getText = def[1]
+    box:SetScript("OnClick", nil)
     box:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
       GameTooltip:SetText(def[2], 1, 1, 1)
@@ -257,15 +308,15 @@ local function CreateMainFrame()
   -- Column headers (click to sort) and the dividers between columns.
   frame.headers = {}
   local x = 0
-  local listTop, listBottom = -56, -58 - NUM_ROWS * ROW_HEIGHT
   for i, col in ipairs(COLUMNS) do
-    local h = MakeTab(frame, 22)
-    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -34)
+    local h = MakeTab(frame, 19)
+    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -36)
     if col.fill then
-      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -34)
+      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10 - SCROLLBAR_SPACE, -36)
     else
       h:SetWidth(col.width)
     end
+    h.text:ClearAllPoints()
     h.text:SetPoint("LEFT", 6, 0)
     h.text:SetPoint("RIGHT", -16, 0)
     h.text:SetJustifyH(col.justify)
@@ -281,20 +332,38 @@ local function CreateMainFrame()
     frame.headers[i] = h
     x = x + (col.width or 0)
     if not col.fill and i < #COLUMNS then
-      local line = frame:CreateTexture(nil, "ARTWORK")
-      line:SetColorTexture(0.45, 0.38, 0.22, 0.45)
+      local line = lines:CreateTexture(nil, "ARTWORK")
+      line:SetColorTexture(0.45, 0.38, 0.22, 0.35)
       line:SetWidth(1)
-      line:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, listTop)
-      line:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 10 + x, listBottom)
+      line:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, LIST_TOP)
+      line:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 10 + x, LIST_BOTTOM)
     end
   end
 
   rows = {}
-  for i = 1, NUM_ROWS do rows[i] = CreateRow(frame, i) end
+  for i = 1, MAX_ROWS do
+    rows[i] = CreateRow(frame, i)
+    rows[i]:SetFrameLevel(lines:GetFrameLevel() + 1)
+  end
+
+  -- Blizzard's slim scrollbar (as in the native lists), driven by our offset.
+  local okBar, bar = pcall(CreateFrame, "EventFrame", nil, frame, "WowTrimScrollBar")
+  if okBar and bar then
+    bar:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, LIST_TOP)
+    bar:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, LIST_BOTTOM)
+    bar:SetFrameLevel(lines:GetFrameLevel() + 2)
+    pcall(bar.RegisterCallback, bar, "OnScroll", function(_, percent)
+      if frame.updatingBar then return end
+      local maxOffset = math.max(0, #ns.deals - visibleRows)
+      offset = math.floor((percent or 0) * maxOffset + 0.5)
+      UI.Refresh()
+    end, frame)
+    frame.scrollBar = bar
+  end
 
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
-    local maxOffset = math.max(0, #ns.deals - NUM_ROWS)
+    local maxOffset = math.max(0, #ns.deals - visibleRows)
     offset = math.min(maxOffset, math.max(0, offset - delta * 3))
     UI.Refresh()
   end)
@@ -317,8 +386,8 @@ local function CreateMainFrame()
   frame.status:SetJustifyH("LEFT")
   frame.status:SetWordWrap(true)
 
-  frame.empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-  frame.empty:SetPoint("CENTER")
+  frame.empty = frame.lines:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  frame.empty:SetPoint("CENTER", frame.inset, "CENTER")
   frame.empty:SetWidth(500)
   frame.empty:SetText("No deals yet.\nRun a full scan here or with Auctionator; results show up automatically.\nType /ssn help for settings.")
 
@@ -912,11 +981,25 @@ function UI.Refresh()
     for _, d in ipairs(deals) do if d == selected then still = true break end end
     if not still then selected = nil end
   end
-  offset = math.min(offset, math.max(0, #deals - NUM_ROWS))
+  -- As many rows as fit in the panel.
+  visibleRows = math.max(1, math.min(MAX_ROWS, math.floor((frame:GetHeight() + LIST_TOP - LIST_BOTTOM) / ROW_HEIGHT)))
+  offset = math.min(offset, math.max(0, #deals - visibleRows))
+  if frame.scrollBar then
+    local maxOffset = math.max(0, #deals - visibleRows)
+    frame.updatingBar = true
+    pcall(function()
+      frame.scrollBar:SetVisibleExtentPercentage(#deals > 0 and math.min(1, visibleRows / #deals) or 1)
+      frame.scrollBar:SetPanExtentPercentage(maxOffset > 0 and 1 / maxOffset or 1)
+      frame.scrollBar:SetScrollPercentage(maxOffset > 0 and offset / maxOffset or 0)
+    end)
+    frame.updatingBar = false
+  end
   for i, row in ipairs(rows) do
-    local d = deals[i + offset]
+    local d = i <= visibleRows and deals[i + offset] or nil
     row.deal = d
     if d then
+      local icon = d.itemID and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(d.itemID)
+      row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
       row.cells[1]:SetText(d.display or d.link)
       row.cells[2]:SetText(ns.Money(d.buyout))
       row.cells[3]:SetText(ns.Money(d.resale or d.value))
