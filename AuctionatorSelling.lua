@@ -1,6 +1,7 @@
 -- Sets the price on Auctionator's Selling tab for suffixed greens: the "list at" price,
--- or when nobody is listed at or below the value (or nobody at all), the suffix's recent
--- asking price up to the markup (see Logic.ListingPrice). Auctionator picks its price right after it searches the item's current
+-- or when nobody is listed at or below the value (or nobody at all), the higher of the
+-- suffix's recent asking price and the cheapest other listing, up to the markup (see
+-- Logic.ListingPrice). Auctionator picks its price right after it searches the item's current
 -- listings (SaleItemFrame:ProcessItemResults); we run straight after that, use the same
 -- search results to find the cheapest *other* listing of this exact suffix (not yours),
 -- and replace the price. Anything without a value keeps Auctionator's price.
@@ -49,14 +50,19 @@ local function Apply(saleItem, itemKey)
   local recent = src.auctionator or src.history
   local markup = ns.settings.markup
   local price, reason = Logic.ListingPrice(advice.value, lowest, ns.settings.undercut, recent, markup)
+  -- The asking price the markup was measured against: history, or the cheapest other
+  -- listing if that's higher (as ListingPrice does).
+  if lowest and (not recent or lowest - ns.settings.undercut > recent) then
+    recent = lowest - ns.settings.undercut
+  end
   if not price or price <= 0 then return end
   saleItem:UpdateSalesPrice(price)
 
   local why = {
     undercut = "1s under the cheapest other",
     value = "the value",
-    recent = "recent asking price " .. ns.Money(recent),
-    ["markup cap"] = ("recent asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
+    recent = "asking price " .. ns.Money(recent),
+    ["markup cap"] = ("asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
   }
   if ns.settings.undercut ~= 100 then why.undercut = ns.Money(ns.settings.undercut) .. " under the cheapest other" end
   ns.Print(("Set the price to %s: %s (value %s, %s)."):format(ns.Money(price), why[reason] or reason,
