@@ -203,6 +203,47 @@ end
 -- Raised tab like the auction house's (and Auctionator's) column headers: the WhoFrame
 -- column-tab texture in three slices, so it stretches to any width.
 local TAB_TEXTURE = "Interface\\FriendsFrame\\WhoFrame-ColumnTabs"
+-- A setting box drawn from the column-header art as a 3x3 grid: the header's top edge
+-- (bevel included) is mirrored for the bottom edge, and the middle stretches, so the
+-- box looks right at any height.
+local BOX_U = { { 0, 0.078125, 5 }, { 0.078125, 0.90625 }, { 0.90625, 0.96875, 4 } }
+local EDGE = 8 / 32
+local BOX_V = { { 0, EDGE, 8 }, { EDGE, EDGE + 1 / 32 }, { EDGE, 0, 8 } }
+local function MakeBox(parent, height)
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(height)
+  local grid = {}
+  for r, v in ipairs(BOX_V) do
+    grid[r] = {}
+    for c, u in ipairs(BOX_U) do
+      local t = b:CreateTexture(nil, "BACKGROUND")
+      t:SetTexture(TAB_TEXTURE)
+      t:SetTexCoord(u[1], u[2], v[1], v[2])
+      if u[3] then t:SetWidth(u[3]) end
+      if v[3] then t:SetHeight(v[3]) end
+      grid[r][c] = t
+    end
+  end
+  for r = 1, 3 do
+    local L, M, R = grid[r][1], grid[r][2], grid[r][3]
+    local vert = r == 1 and "TOP" or r == 3 and "BOTTOM" or nil
+    if vert then
+      L:SetPoint(vert .. "LEFT")
+      R:SetPoint(vert .. "RIGHT")
+    else
+      L:SetPoint("TOPLEFT", grid[1][1], "BOTTOMLEFT")
+      L:SetPoint("BOTTOMLEFT", grid[3][1], "TOPLEFT")
+      R:SetPoint("TOPRIGHT", grid[1][3], "BOTTOMRIGHT")
+      R:SetPoint("BOTTOMRIGHT", grid[3][3], "TOPRIGHT")
+    end
+    M:SetPoint("TOPLEFT", L, "TOPRIGHT")
+    M:SetPoint("BOTTOMRIGHT", R, "BOTTOMLEFT")
+  end
+  b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  b.text:SetPoint("CENTER")
+  return b
+end
+
 local function MakeTab(parent, height)
   -- Blizzard's own auction house column header (the one Auctionator uses too).
   local ok, native = pcall(CreateFrame, "Button", nil, parent, "ColumnDisplayButtonShortTemplate")
@@ -301,10 +342,7 @@ local function CreateMainFrame()
   frame.settingBoxes = {}
   local colTop = {}
   for i, def in ipairs(SETTING_BOXES) do
-    local box = MakeTab(frame, def.span and 2 * BOX_HEIGHT + 2 or BOX_HEIGHT)
-    box.text:ClearAllPoints()
-    box.text:SetPoint("CENTER")
-    box.text:SetFontObject("GameFontHighlightSmall")
+    local box = MakeBox(frame, def.span and 2 * BOX_HEIGHT + 2 or BOX_HEIGHT)
     if def.row == 1 then
       local left = colTop[def.col - 1]
       if left then
@@ -316,15 +354,8 @@ local function CreateMainFrame()
     else
       box:SetPoint("TOPLEFT", colTop[def.col], "BOTTOMLEFT", 0, -2)
     end
-    -- A bottom edge to match the header's top edge, so each box reads as a button.
-    local edge = box:CreateTexture(nil, "OVERLAY")
-    edge:SetColorTexture(0.55, 0.45, 0.26, 0.9)
-    edge:SetHeight(1)
-    edge:SetPoint("BOTTOMLEFT", 2, 1)
-    edge:SetPoint("BOTTOMRIGHT", -2, 1)
     box.col = def.col
     box.getText = def[1]
-    box:SetScript("OnClick", nil)
     box:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
       GameTooltip:SetText(def[2], 1, 1, 1)
