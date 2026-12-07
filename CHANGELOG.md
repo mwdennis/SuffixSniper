@@ -9,6 +9,7 @@
 - **Your sales are recorded** from "Auction successful" mails, per item + suffix; 3+ sales of a suffix set its value (`/ssn sales`, `/ssn stats` with flip profit)
 - Find no longer gets stuck on "Looking up...": it waits for the auction house's request throttle, retries a lookup that gets no answer, then tries the plain item, and finally says the auction house didn't answer instead of hanging. `/ssn debug` shows the lookup's requests and replies
 - Buy only reports a purchase once your gold actually drops by the price; otherwise it says no gold was taken, or repeats the game's error, instead of "Purchase sent". `/ssn debug` lists the auction house events and messages seen while buying
+- Fixed Buy being blocked by the game ("blocked Auctionator"): the Buy click no longer reads any value created from Auctionator's data before placing the purchase
 - The deal tooltip shows every price source, the premium, the model, sale rate and relisting cost
 
 ## v0.1.7

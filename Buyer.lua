@@ -10,7 +10,26 @@ Buyer.state = "idle" -- idle | searching | ready | buying
 Buyer.deal = nil
 Buyer.result = nil
 
+--[[ Taint. Buying is a protected action: if, during the Buy click, our code reads any value
+     that another addon's code created, the game treats the purchase as coming from that
+     addon and blocks it (seen as "blocked Auctionator"). Deals built from Auctionator's
+     scans and price history are full of such values. So the auction to buy is kept in a
+     hidden font string: reading text back from the game returns a clean value, and the
+     Buy click reads only that, your gold and your settings before placing the purchase. ]]
+local holder = CreateFrame("Frame")
+holder:Hide()
+local readyStore = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+
+local function StoreReady(auctionID, price)
+  readyStore:SetText(("%d:%d"):format(auctionID, price))
+end
+
+local function ClearReady()
+  readyStore:SetText("")
+end
+
 local function SetState(state, status)
+  if state ~= "ready" then ClearReady() end
   Buyer.state = state
   if status then ns.status = status end
   if ns.UI then ns.UI.Refresh() end
@@ -72,6 +91,7 @@ local function ProcessResults()
   CancelTimer()
   if best then
     Buyer.result = best
+    StoreReady(best.auctionID, best.buyoutAmount)
     SetState("ready", ("Found at %s. Click Buy to purchase."):format(ns.Money(best.buyoutAmount)))
   else
     SendNext()
@@ -131,6 +151,12 @@ SendNext = function()
   Send()
 end
 
+--- Forget a found auction (another row was selected).
+function Buyer.CancelReady()
+  Buyer.deal, Buyer.result = nil, nil
+  SetState("idle")
+end
+
 function Buyer.Find(deal)
   if not deal then return end
   if Buyer.state == "searching" or Buyer.state == "buying" then return end
@@ -183,33 +209,36 @@ local function Fail(message)
   SetState("ready", message)
 end
 
---- Must be called from a button click (hardware event).
+--- Must be called from a button click (hardware event). Reads nothing another addon
+--- created until the purchase has been placed (see "Taint" above).
 function Buyer.Buy()
-  local r = Buyer.result
-  if Buyer.state ~= "ready" or not r then return end
-  local s = ns.settings
-  if s.maxBuyout > 0 and r.buyoutAmount > s.maxBuyout then
+  local auctionID, price = (readyStore:GetText() or ""):match("^(%d+):(%d+)$")
+  if not auctionID then return end
+  auctionID, price = tonumber(auctionID), tonumber(price)
+  local maxBuyout = ns.settings.maxBuyout
+  if maxBuyout > 0 and price > maxBuyout then
     return SetState("idle", "Above your max buyout - not buying.")
   end
-  if GetMoney() < r.buyoutAmount then
+  local money = GetMoney()
+  if money < price then
     return SetState("ready", "Not enough gold.")
   end
-  Buyer.pending = { deal = Buyer.deal, result = r, moneyBefore = GetMoney() }
+  C_AuctionHouse.PlaceBid(auctionID, price)
+
+  -- Placed. From here on, reading anything is fine.
+  ClearReady()
+  Buyer.pending = { deal = Buyer.deal, result = Buyer.result, moneyBefore = money,
+    auctionID = auctionID, price = price }
   Buyer.buyStarted = GetTime()
   Buyer.debug.buyEvents = {}
   SetState("buying", "Buying...")
-  local ok, err = pcall(C_AuctionHouse.PlaceBid, r.auctionID, r.buyoutAmount)
-  if not ok then
-    Note("PlaceBid error: " .. tostring(err))
-    return Fail("The game wouldn't place the purchase: " .. tostring(err))
-  end
   local pending = Buyer.pending
   C_Timer.After(BUY_TIMEOUT, function()
     if Buyer.pending ~= pending then return end -- already settled
-    if pending.moneyBefore - GetMoney() >= pending.result.buyoutAmount then return Buyer.OnBought() end
+    if pending.moneyBefore - GetMoney() >= pending.price then return Buyer.OnBought() end
     Buyer.pending = nil
     if Buyer.state == "buying" then
-      SetState("ready", "The purchase didn't go through - no gold was taken. Click Find to check the auction again.")
+      SetState("idle", "The purchase didn't go through - no gold was taken. Click Find to check the auction again.")
     end
   end)
 end
@@ -234,7 +263,7 @@ end
 
 ns.On("PLAYER_MONEY", function()
   local p = Buyer.pending
-  if p and p.moneyBefore - GetMoney() >= p.result.buyoutAmount then
+  if p and p.moneyBefore - GetMoney() >= p.price then
     Note("gold taken")
     Buyer.OnBought()
   end
@@ -242,7 +271,7 @@ end)
 
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auctionID)
   Note("purchase completed " .. tostring(auctionID))
-  if Buyer.pending and Buyer.pending.result.auctionID == auctionID then Buyer.OnBought() end
+  if Buyer.pending and Buyer.pending.auctionID == auctionID then Buyer.OnBought() end
 end)
 
 ns.On("AUCTION_HOUSE_SHOW_NOTIFICATION", function(notification)

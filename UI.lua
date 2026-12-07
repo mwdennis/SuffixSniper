@@ -104,7 +104,7 @@ local function CreateRow(parent, index)
   row:SetScript("OnClick", function(self)
     selected = self.deal
     if ns.Buyer.deal and ns.Buyer.deal ~= selected and ns.Buyer.state == "ready" then
-      ns.Buyer.state, ns.Buyer.deal, ns.Buyer.result = "idle", nil, nil
+      ns.Buyer.CancelReady()
     end
     UI.Refresh()
   end)
@@ -178,7 +178,9 @@ local function CreateMainFrame()
   buttons.scan:SetPoint("BOTTOMLEFT", 10, 8)
   buttons.analyze = CreateButton(frame, "Analyze", 90, function() ns.Scanner.Analyze() end)
   buttons.analyze:SetPoint("LEFT", buttons.scan, "RIGHT", 6, 0)
-  buttons.buy = CreateButton(frame, "Buy", 160, function() ns.Buyer.Buy() end)
+  -- The Buy click calls Buyer.Buy itself (defined when the addon loads), not a wrapper,
+  -- so nothing created later can taint the purchase.
+  buttons.buy = CreateButton(frame, "Buy", 160, ns.Buyer.Buy)
   buttons.buy:SetPoint("BOTTOMRIGHT", -10, 8)
   buttons.find = CreateButton(frame, "Find", 90, function() ns.Buyer.Find(selected) end)
   buttons.find:SetPoint("RIGHT", buttons.buy, "LEFT", -6, 0)
