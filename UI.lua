@@ -753,6 +753,7 @@ function UI.Debug()
     "- waiting:", S.waitingSince and (math.floor(GetTime() - S.waitingSince) .. "s") or "no")
   ns.Print("Scan source:", S.ModeLabel(), "- listening to Auctionator:", S.auctionatorHooked and "yes" or ("no " .. (S.auctionatorError or "")),
     "- Auctionator scan running:", S.auctionatorScan or "no")
+  if ns.Buyer.Debug then ns.Buyer.Debug() end
 end
 
 function UI.Open()

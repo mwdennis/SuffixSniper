@@ -7,6 +7,7 @@
 - New default price mode **blend**: per-suffix evidence (your sales, then own scans, then Auctionator's history) once it covers 7 days; with less, averaged with the TSM model; with none, the model. Other modes: history, model, conservative
 - **Sell-through filter** from TSM's region data: skips items whose listings sell less than 20% of the time or fewer than 0.5 per day, and subtracts the deposits of listings expected to expire from each deal's profit (`/ssn salerate`, `/ssn minsold`, `/ssn deposit`)
 - **Your sales are recorded** from "Auction successful" mails, per item + suffix; 3+ sales of a suffix set its value (`/ssn sales`, `/ssn stats` with flip profit)
+- Find no longer gets stuck on "Looking up...": it waits for the auction house's request throttle, retries a lookup that gets no answer, then tries the plain item, and finally says the auction house didn't answer instead of hanging. `/ssn debug` shows the lookup's requests and replies
 - The deal tooltip shows every price source, the premium, the model, sale rate and relisting cost
 
 ## v0.1.7

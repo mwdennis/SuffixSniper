@@ -30,17 +30,105 @@ local function ItemLevel(link)
   return 0
 end
 
-local function SendNext()
+-- The lookup sends an item search and waits for ITEM_SEARCH_RESULTS_UPDATED. The auction
+-- house throttles requests and silently drops ones sent too soon after others (Auctionator
+-- sends plenty), so: wait until it's ready, give each request a few seconds, resend once,
+-- then move on to the next way of looking the item up.
+local TIMEOUT = 5
+local timer
+Buyer.debug = {}
+
+local function CancelTimer()
+  if timer then timer:Cancel() timer = nil end
+end
+
+local function ThrottleReady()
+  return not C_AuctionHouse.IsThrottledMessageSystemReady or C_AuctionHouse.IsThrottledMessageSystemReady()
+end
+
+local SendNext, Send
+
+--- Look through the results for our item + suffix at (or under) the flagged price.
+--- Returns true if the lookup is finished (found, or moved on to the next attempt).
+local function ProcessResults()
+  if Buyer.state ~= "searching" or not Buyer.key then return false end
+  local deal = Buyer.deal
+  local wantName = deal.name or Logic.NameFromLink(deal.link)
+  local n = C_AuctionHouse.GetNumItemSearchResults(Buyer.key) or 0
+  local best, firstName
+  for i = 1, n do
+    local r = C_AuctionHouse.GetItemSearchResultInfo(Buyer.key, i)
+    local name = r and Logic.NameFromLink(r.itemLink)
+    firstName = firstName or name
+    if r and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem
+        and name == wantName
+        and r.buyoutAmount <= deal.buyout
+        and (not best or r.buyoutAmount < best.buyoutAmount) then
+      best = r
+    end
+  end
+  Buyer.debug.results = n
+  Buyer.debug.firstName = firstName
+  CancelTimer()
+  if best then
+    Buyer.result = best
+    SetState("ready", ("Found at %s. Click Buy to purchase."):format(ns.Money(best.buyoutAmount)))
+  else
+    SendNext()
+  end
+  return true
+end
+
+local function OnTimeout()
+  timer = nil
+  if Buyer.state ~= "searching" then return end
+  Buyer.debug.timeouts = (Buyer.debug.timeouts or 0) + 1
+  -- Results may have arrived without the event; use them if so.
+  if C_AuctionHouse.HasFullItemSearchResults and C_AuctionHouse.HasFullItemSearchResults(Buyer.key) then
+    return ProcessResults()
+  end
+  if not Buyer.resent then
+    Buyer.resent = true
+    return Send()
+  end
+  SendNext()
+end
+
+Send = function()
+  CancelTimer()
+  local waited = 0
+  local function Go()
+    if Buyer.state ~= "searching" then return end
+    if not ThrottleReady() and waited < 3 then
+      waited = waited + 0.25
+      Buyer.debug.throttleWaits = (Buyer.debug.throttleWaits or 0) + 1
+      timer = C_Timer.NewTimer(0.25, Go)
+      return
+    end
+    local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }
+    C_AuctionHouse.SendSearchQuery(Buyer.key, sorts, true)
+    Buyer.debug.sent = (Buyer.debug.sent or 0) + 1
+    timer = C_Timer.NewTimer(TIMEOUT, OnTimeout)
+  end
+  Go()
+end
+
+SendNext = function()
+  CancelTimer()
   local key = table.remove(Buyer.tries, 1)
   if not key then
-    RemoveDeal(Buyer.deal)
+    local gone = (Buyer.debug.results or 0) > 0 or (Buyer.debug.events or 0) > 0
     Buyer.deal = nil
-    return SetState("idle", "That auction is gone or no longer at that price.")
+    if gone then
+      RemoveDeal(Buyer.debug.deal)
+      return SetState("idle", "That auction is gone or no longer at that price.")
+    end
+    return SetState("idle", "The auction house didn't answer the lookup. Wait a moment and click Find again.")
   end
   Buyer.key = key
+  Buyer.resent = false
   SetState("searching", "Looking up " .. (Buyer.deal.display or Buyer.deal.link or "item") .. "...")
-  local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }
-  C_AuctionHouse.SendSearchQuery(key, sorts, true)
+  Send()
 end
 
 function Buyer.Find(deal)
@@ -48,39 +136,31 @@ function Buyer.Find(deal)
   if Buyer.state == "searching" or Buyer.state == "buying" then return end
   Buyer.deal = deal
   Buyer.result = nil
-  -- Exact variant first (item, item level, suffix); then the plain item as a fallback,
-  -- in case Forever stores suffixes differently from the legacy suffix field.
+  Buyer.debug = { deal = deal, name = deal.name or Logic.NameFromLink(deal.link) }
+  -- Summary-mode deals carry the exact item key from Auctionator's scan; otherwise build
+  -- one (item, item level, suffix). Then the plain item as a fallback.
   Buyer.tries = {
-    -- Summary-mode deals carry the exact item key from Auctionator's scan.
     deal.itemKey or C_AuctionHouse.MakeItemKey(deal.itemID, ItemLevel(deal.link), deal.suffixID or 0),
     C_AuctionHouse.MakeItemKey(deal.itemID),
   }
   SendNext()
 end
 
-ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
+local function OnSearchResults(itemKey)
   if Buyer.state ~= "searching" or not Buyer.key then return end
   if not itemKey or itemKey.itemID ~= Buyer.key.itemID then return end
-  local deal = Buyer.deal
-  local wantName = deal.name or Logic.NameFromLink(deal.link)
-  local best
-  local n = C_AuctionHouse.GetNumItemSearchResults(Buyer.key) or 0
-  for i = 1, n do
-    local r = C_AuctionHouse.GetItemSearchResultInfo(Buyer.key, i)
-    if r and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem
-        and Logic.NameFromLink(r.itemLink) == wantName
-        and r.buyoutAmount <= deal.buyout
-        and (not best or r.buyoutAmount < best.buyoutAmount) then
-      best = r
-    end
-  end
-  if best then
-    Buyer.result = best
-    SetState("ready", ("Found at %s. Click Buy to purchase."):format(ns.Money(best.buyoutAmount)))
-  else
-    SendNext()
-  end
-end)
+  Buyer.debug.events = (Buyer.debug.events or 0) + 1
+  ProcessResults()
+end
+ns.On("ITEM_SEARCH_RESULTS_UPDATED", OnSearchResults)
+ns.On("ITEM_SEARCH_RESULTS_ADDED", OnSearchResults)
+
+function Buyer.Debug()
+  local d = Buyer.debug or {}
+  ns.Print(("Buy lookup: state %s, item %s, requests sent %d, throttle waits %d, timeouts %d, replies %d, results %d%s"):format(
+    Buyer.state, tostring(d.name), d.sent or 0, d.throttleWaits or 0, d.timeouts or 0, d.events or 0, d.results or 0,
+    d.firstName and (", first result named " .. d.firstName) or ""))
+end
 
 --- Must be called from a button click (hardware event).
 function Buyer.Buy()
@@ -138,5 +218,6 @@ ns.On("AUCTION_HOUSE_SHOW_ERROR", function()
 end)
 
 ns.On("AUCTION_HOUSE_CLOSED", function()
+  CancelTimer()
   Buyer.state, Buyer.deal, Buyer.result, Buyer.pending = "idle", nil, nil, nil
 end)
