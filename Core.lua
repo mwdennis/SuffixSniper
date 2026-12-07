@@ -10,10 +10,16 @@ local DEFAULTS = {
   maxBuyout = 500 * 10000,    -- never flag auctions above this (0 = no cap)
   ahCut = 0.05,               -- faction AH; the neutral house takes 0.15
   baseTolerance = 1.25,       -- "priced as non-premium" if <= 125% of the base price
-  priceMode = "history",      -- history | tsm | conservative
-  tsmSource = "DBMarket",     -- any TSM custom price string
-  minHistoryDays = 3,         -- days of own data before trusting it
-  historyDays = 14,           -- days of own data to keep
+  priceMode = "blend",        -- blend | history | model | conservative (see Logic.ChooseValue)
+  tsmBaseSource = "DBRegionSaleAvg", -- TSM price for the plain item, scaled by the suffix premium
+  blendDays = 7,              -- days of per-suffix history before it's trusted on its own
+  minHistoryDays = 3,         -- days of per-suffix history before it's used at all
+  historyDays = 14,           -- days of history to use (and of own data to keep)
+  minPremiumSamples = 5,      -- items needed to learn a suffix's premium
+  minSaleRate = 0.20,         -- skip items whose listings sell less often than this (TSM)
+  minSoldPerDay = 0.5,        -- skip items selling fewer per day than this, region-wide (TSM)
+  depositPct = 0.15,          -- estimated deposit per listing, as a share of the vendor price
+  minSales = 3,               -- own sales of an item + suffix before they set its value
   autoPremiumRatio = 1.5,     -- suffix counts as premium if it sells for 1.5x the item's other suffixes
   premiumOnly = true,         -- only show premium suffixes
   qualities = { [2] = true }, -- 2 = uncommon (green), 3 = rare (blue)
@@ -73,46 +79,67 @@ ns.On("ADDON_LOADED", function(name)
   SuffixSniperDB.purchases = SuffixSniperDB.purchases or {}
   ns.db = SuffixSniperDB
   ns.settings = SuffixSniperDB.settings
+  -- v0.1.8: "history" was the old default and "tsm" is now "model".
+  local st = ns.settings
+  if (st.version or 1) < 2 then
+    if st.priceMode == "history" then st.priceMode = "blend" end
+    if st.priceMode == "tsm" then st.priceMode = "model" end
+    st.tsmSource = nil
+    st.version = 2
+  end
 end)
 
 -- Slash commands -----------------------------------------------------------
 
-local HELP = {
-  "/ssn - open the Suffix Sniper tab (at the auction house)",
-  "/ssn minprofit <gold> - minimum profit per auction (now %s)",
-  "/ssn discount <percent> - minimum % under value (now %d%%)",
-  "/ssn maxbuy <gold> - max buyout per auction, 0 = no cap (now %s)",
-  "/ssn ahcut <percent> - auction house cut, 5 or 15 (now %d%%)",
-  "/ssn mode history|tsm|conservative - which price to trust (now %s)",
-  "/ssn source <TSM price> - TSM price source (now %s)",
-  "/ssn days <n> - days of own history needed (now %d)",
-  "/ssn premium list | add <suffix> | remove <suffix>",
-  "/ssn all - toggle showing non-premium suffixes too (now %s)",
-  "/ssn blues - toggle including blue items (now %s)",
-  "/ssn analyze - re-check the last full scan",
-  "/ssn stats - purchases logged so far",
-  "/ssn resethistory - clear own price history",
-  "/ssn debug - show why the tab is or isn't appearing",
-  "/ssn resettabs - re-learn the auction house tab order (after adding/removing AH addons)",
-}
+local function Pct(x) return ("%d%%"):format(x * 100 + 0.5) end
 
 local function ShowHelp()
   local s = ns.settings
-  local lines = {
-    HELP[1],
-    HELP[2]:format(ns.Money(s.minProfit)),
-    HELP[3]:format(s.minDiscount * 100),
-    HELP[4]:format(s.maxBuyout > 0 and ns.Money(s.maxBuyout) or "none"),
-    HELP[5]:format(s.ahCut * 100),
-    HELP[6]:format(s.priceMode),
-    HELP[7]:format(s.tsmSource),
-    HELP[8]:format(s.minHistoryDays),
-    HELP[9],
-    HELP[10]:format(s.premiumOnly and "premium only" or "all"),
-    HELP[11]:format(s.qualities[3] and "on" or "off"),
-    HELP[12], HELP[13], HELP[14], HELP[15], HELP[16],
-  }
-  for _, l in ipairs(lines) do ns.Print(l) end
+  for _, l in ipairs({
+    "/ssn - open the Suffix Sniper tab (at the auction house)",
+    "Deals: |cffffffff/ssn minprofit <gold>|r (now " .. ns.Money(s.minProfit) .. "), |cffffffff/ssn discount <%>|r (now " .. Pct(s.minDiscount) .. "), |cffffffff/ssn maxbuy <gold>|r (now " .. (s.maxBuyout > 0 and ns.Money(s.maxBuyout) or "none") .. "), |cffffffff/ssn ahcut <%>|r (now " .. Pct(s.ahCut) .. ")",
+    "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (now " .. s.blendDays .. ")",
+    "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn deposit <% of vendor price>|r (now " .. Pct(s.depositPct) .. ") - 0 turns a check off",
+    "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
+    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips)",
+    "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
+  }) do ns.Print(l) end
+end
+
+local function ShowPremiums(filter)
+  local P = ns.Pricing.premiums
+  if not P then
+    ns.Pricing.RebuildPremiums()
+    return ns.Print("Suffix premiums aren't learned yet (needs Auctionator's price history) - try again in a moment.")
+  end
+  local list = {}
+  for suffix, e in pairs(P) do
+    if not filter or filter == "" or suffix:lower():find(filter:lower(), 1, true) then
+      list[#list + 1] = { suffix = suffix, e = e }
+    end
+  end
+  table.sort(list, function(a, b) return a.e.all > b.e.all end)
+  if #list == 0 then return ns.Print("No learned premium matches", filter) end
+  ns.Print("Suffix premiums (price vs the item's typical suffix, from Auctionator's history):")
+  for i, item in ipairs(list) do
+    if i > 15 and (not filter or filter == "") then
+      ns.Print(("...and %d more - /ssn premiums <suffix> to look one up"):format(#list - 15))
+      break
+    end
+    local bands = {}
+    for band, ratio in pairs(item.e.bands) do bands[#bands + 1] = { band = band, ratio = ratio } end
+    table.sort(bands, function(a, b) return a.band < b.band end)
+    local parts = {}
+    for _, b in ipairs(bands) do parts[#parts + 1] = ("ilvl %d+: x%.1f"):format(b.band, b.ratio) end
+    ns.Print(("%s: x%.2f (%d items)%s"):format(item.suffix, item.e.all, item.e.n,
+      #parts > 0 and (" - " .. table.concat(parts, ", ")) or ""))
+  end
+end
+
+local function PercentArg(rest, max)
+  local pct = tonumber((rest or ""):match("^(%d+%.?%d*)"))
+  if not pct or pct < 0 or pct > (max or 99) then return nil end
+  return pct / 100
 end
 
 SLASH_SUFFIXSNIPER1 = "/ssn"
@@ -132,26 +159,32 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     if not copper then return ns.Print("Give an amount, e.g. 12g or 12.5") end
     if cmd == "minprofit" then s.minProfit = copper else s.maxBuyout = copper end
     ns.Print(cmd, "set to", ns.Money(copper))
-  elseif cmd == "discount" or cmd == "ahcut" then
-    local pct = tonumber(rest)
-    if not pct or pct < 0 or pct >= 100 then return ns.Print("Give a percent between 0 and 99") end
-    if cmd == "discount" then s.minDiscount = pct / 100 else s.ahCut = pct / 100 end
-    ns.Print(cmd, "set to", pct .. "%")
+  elseif cmd == "discount" or cmd == "ahcut" or cmd == "salerate" or cmd == "deposit" then
+    local frac = PercentArg(rest, cmd == "deposit" and 500 or 99)
+    if not frac then return ns.Print("Give a percent, e.g. /ssn " .. cmd .. " 20") end
+    local key = ({ discount = "minDiscount", ahcut = "ahCut", salerate = "minSaleRate", deposit = "depositPct" })[cmd]
+    s[key] = frac
+    ns.Print(cmd, "set to", Pct(frac))
+  elseif cmd == "minsold" then
+    local n = tonumber(rest)
+    if not n or n < 0 then return ns.Print("Give a number per day, e.g. /ssn minsold 0.5 (0 = off)") end
+    s.minSoldPerDay = n
+    ns.Print("Minimum sold per day (region) set to", n)
   elseif cmd == "mode" then
-    if rest ~= "history" and rest ~= "tsm" and rest ~= "conservative" then
-      return ns.Print("Mode must be history, tsm or conservative")
+    if rest ~= "blend" and rest ~= "history" and rest ~= "model" and rest ~= "conservative" then
+      return ns.Print("Mode must be blend, history, model or conservative")
     end
     s.priceMode = rest
     ns.Print("Price mode set to", rest)
   elseif cmd == "source" then
-    if rest == "" then return ns.Print("Give a TSM price source, e.g. DBMarket or DBRegionMarketAvg") end
-    s.tsmSource = rest
-    ns.Print("TSM source set to", rest)
-  elseif cmd == "days" then
+    if rest == "" then return ns.Print("Give a TSM price source, e.g. DBRegionSaleAvg, DBRegionMarketAvg or DBMarket") end
+    s.tsmBaseSource = rest
+    ns.Print("TSM price for the plain item set to", rest)
+  elseif cmd == "days" or cmd == "blenddays" then
     local n = tonumber(rest)
     if not n or n < 1 then return ns.Print("Give a number of days") end
-    s.minHistoryDays = math.floor(n)
-    ns.Print("History needed set to", s.minHistoryDays, "days")
+    if cmd == "days" then s.minHistoryDays = math.floor(n) else s.blendDays = math.floor(n) end
+    ns.Print(cmd, "set to", math.floor(n))
   elseif cmd == "premium" then
     local sub, suffix = rest:match("^(%S*)%s*(.-)$")
     sub = (sub or ""):lower()
@@ -167,6 +200,9 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
       ns.Print("Premium suffixes:", table.concat(s.premiumSuffixes, ", "))
       ns.Print(("Also counted as premium: any suffix selling for %.1fx the item's other suffixes"):format(s.autoPremiumRatio))
     end
+  elseif cmd == "premiums" then
+    ShowPremiums(rest)
+    return
   elseif cmd == "all" then
     s.premiumOnly = not s.premiumOnly
     ns.Print(s.premiumOnly and "Showing premium suffixes only" or "Showing all suffixes")
@@ -178,14 +214,12 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     return
   elseif cmd == "analyze" then
     ns.Scanner.Analyze()
+  elseif cmd == "sales" then
+    ns.Sales.PrintRecent(10)
+    return
   elseif cmd == "stats" then
-    local n, spent, expected = 0, 0, 0
-    for _, p in ipairs(ns.db.purchases) do
-      n = n + 1
-      spent = spent + (p.price or 0)
-      expected = expected + (p.expectedProfit or 0)
-    end
-    ns.Print(("%d purchases, %s spent, %s expected profit"):format(n, ns.Money(spent), ns.Money(expected)))
+    ns.Sales.PrintStats()
+    return
   elseif cmd == "resettabs" then
     ns.UI.ResetTabOrder()
     ns.Print("Tab order forgotten - it will be re-learned the next time the auction house opens (or /reload now)")

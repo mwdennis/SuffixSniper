@@ -139,16 +139,31 @@ local function Evaluate(batch, record, label)
     ns.Pricing.Prune(today)
   end
 
+  pcall(ns.Pricing.EnsurePremiums)
+  stats.slow = 0
   local deals = {}
   for itemID, suffixes in pairs(groups) do
     local base = ns.Pricing.BasePrice(itemID)
+    -- How well the plain item sells (TSM, region-wide): skip slow sellers, and charge
+    -- the deposits of the listings expected to expire before it sells.
+    local saleRate, soldPerDay = ns.Pricing.SaleStats(itemID)
+    local sells = Logic.PassesSellThrough(saleRate, soldPerDay, s)
+    local relistCost = Logic.RelistCost(ns.Pricing.Deposit(itemID), saleRate)
     for suffix, entries in pairs(suffixes) do
-      local value, source, sources = ns.Pricing.Value(entries[1].link, itemID, suffix)
+      local value, source, sources = ns.Pricing.Value(itemID, suffix, entries[1].name)
       local premium, why = Logic.IsPremium(suffix, s.premiumSuffixes, value, base, s.autoPremiumRatio)
-      if value and (premium or not s.premiumOnly) then
+      if not premium and sources.premium and sources.premium >= s.autoPremiumRatio then
+        premium, why = true, "learned"
+      end
+      if value and (premium or not s.premiumOnly) and not sells then
+        stats.slow = stats.slow + #entries
+      elseif value and (premium or not s.premiumOnly) then
         for _, e in ipairs(entries) do
-          local r = Logic.EvaluateListing(e.buyout, e.count, value, base, s)
+          local r = Logic.EvaluateListing(e.buyout, e.count, value, base, s, relistCost)
           if r then
+            r.saleRate = saleRate
+            r.soldPerDay = soldPerDay
+            r.relistCost = relistCost
             r.link = e.link
             r.name = e.name
             r.display = DisplayName(e)
@@ -177,8 +192,9 @@ local function Evaluate(batch, record, label)
   lastScan = { batch = batch, label = label }
 
   Scanner.analysing = false
-  ns.status = ("Done (%s): checked %d results, %d suffixed greens, %d deals found.%s"):format(
+  ns.status = ("Done (%s): checked %d results, %d suffixed greens, %d deals found.%s%s"):format(
     label, stats.total, stats.suffixed, #deals,
+    stats.slow > 0 and (" %d skipped as slow sellers."):format(stats.slow) or "",
     stats.missing > 0 and (" %d items were still loading."):format(stats.missing) or "")
   ns.Print(ns.status)
   pcall(PlaySound, SOUNDKIT.AUCTION_WINDOW_OPEN)

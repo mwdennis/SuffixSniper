@@ -1,0 +1,151 @@
+-- Records your own auction sales from the "Auction successful" mails. Each mail names the
+-- item with its suffix ("Bandit's Cloak of the Monkey") and the sale price, so over time
+-- this is real sale data per item + suffix, which nothing else (TSM included) has.
+local _, ns = ...
+local Logic = ns.Logic
+
+local Sales = {}
+ns.Sales = Sales
+
+local MAX_SALES = 3000
+local SALE_WINDOW = 60 * 86400 -- sales older than this don't set values
+local byName -- full item name -> list of sales (built on first use)
+
+local function DB()
+  ns.db.sales = ns.db.sales or {}
+  ns.db.saleKeys = ns.db.saleKeys or {}
+  return ns.db.sales, ns.db.saleKeys
+end
+
+local function Index()
+  if byName then return byName end
+  byName = {}
+  for _, sale in ipairs((DB())) do
+    byName[sale.name] = byName[sale.name] or {}
+    table.insert(byName[sale.name], sale)
+  end
+  return byName
+end
+
+--- Median unit price of our recent sales of exactly this item + suffix, once there are
+--- at least minSales of them. Returns value, count.
+function Sales.Value(fullName)
+  if not fullName or not ns.db then return nil, 0 end
+  local list = Index()[fullName]
+  if not list then return nil, 0 end
+  local cutoff = GetServerTime() - SALE_WINDOW
+  local prices = {}
+  for i = #list, 1, -1 do
+    local sale = list[i]
+    if sale.time >= cutoff then prices[#prices + 1] = sale.price / (sale.count or 1) end
+    if #prices >= 20 then break end
+  end
+  if #prices < ns.settings.minSales then return nil, #prices end
+  return Logic.Median(prices), #prices
+end
+
+-- A mail only says how many days it has left, so the sale time is estimated; a sale is
+-- recognised again by item, price, buyer and that estimate rounded to 6 hours (checking
+-- the neighbouring 6-hour windows too, in case the estimate crosses a boundary).
+local function SaleKey(name, price, buyer, bucket)
+  return table.concat({ name, price, buyer or "", bucket }, "|")
+end
+
+local function ReadInbox()
+  if not ns.db or not GetInboxNumItems then return end
+  local sales, keys = DB()
+  local now = GetServerTime()
+  local added = 0
+  for i = 1, GetInboxNumItems() do
+    local invoiceType, itemName, buyer, bid, _, _, consignment, _, _, count = GetInboxInvoiceInfo(i)
+    if invoiceType == "seller" and itemName and bid and bid > 0 then
+      local daysLeft = select(7, GetInboxHeaderInfo(i)) or 30
+      local soldAt = now - math.max(0, 30 - daysLeft) * 86400
+      local bucket = math.floor(soldAt / 21600)
+      local known = keys[SaleKey(itemName, bid, buyer, bucket)]
+        or keys[SaleKey(itemName, bid, buyer, bucket - 1)]
+        or keys[SaleKey(itemName, bid, buyer, bucket + 1)]
+      if not known then
+        keys[SaleKey(itemName, bid, buyer, bucket)] = now
+        local sale = { time = math.floor(soldAt), name = itemName, price = bid,
+          cut = consignment or 0, count = (count and count > 0) and count or 1 }
+        table.insert(sales, sale)
+        Index()[itemName] = Index()[itemName] or {}
+        table.insert(Index()[itemName], sale)
+        added = added + 1
+      end
+    end
+  end
+  if added > 0 then
+    while #sales > MAX_SALES do table.remove(sales, 1) end
+    byName = nil -- rebuild after trimming
+    for key, seen in pairs(keys) do
+      if now - seen > 45 * 86400 then keys[key] = nil end
+    end
+    ns.Print(("Recorded %d new sale%s from your mail."):format(added, added == 1 and "" or "s"))
+  end
+end
+
+local pending
+ns.On("MAIL_INBOX_UPDATE", function()
+  if pending then pending:Cancel() end
+  pending = C_Timer.NewTimer(1, function()
+    pending = nil
+    ReadInbox()
+  end)
+end)
+
+function Sales.PrintRecent(n)
+  local sales = DB()
+  if #sales == 0 then
+    return ns.Print("No sales recorded yet. They're read from your \"Auction successful\" mails when you open your mailbox.")
+  end
+  ns.Print("Recent sales:")
+  for i = #sales, math.max(1, #sales - n + 1), -1 do
+    local sale = sales[i]
+    ns.Print(("%s  %s%s  (%s)"):format(sale.name, ns.Money(sale.price),
+      (sale.count or 1) > 1 and (" for " .. sale.count) or "", date("%b %d", sale.time)))
+  end
+end
+
+--- Purchases and sales so far, and flips: each sale matched to the earliest earlier
+--- purchase of the same item + suffix.
+function Sales.PrintStats()
+  local purchases, spent, expected = ns.db.purchases or {}, 0, 0
+  for _, p in ipairs(purchases) do
+    spent = spent + (p.price or 0)
+    expected = expected + (p.expectedProfit or 0)
+  end
+  local sales, gross, net = DB(), 0, 0
+  for _, sale in ipairs(sales) do
+    gross = gross + sale.price
+    net = net + sale.price - (sale.cut or 0)
+  end
+
+  local openBuys = {}
+  for _, p in ipairs(purchases) do
+    local name = Logic.NameFromLink(p.link)
+    if name then
+      openBuys[name] = openBuys[name] or {}
+      table.insert(openBuys[name], p)
+    end
+  end
+  local flips, flipProfit = 0, 0
+  for _, sale in ipairs(sales) do
+    local list = openBuys[sale.name]
+    if list then
+      for i, p in ipairs(list) do
+        if (p.time or 0) <= sale.time then
+          flips = flips + 1
+          flipProfit = flipProfit + sale.price - (sale.cut or 0) - (p.price or 0)
+          table.remove(list, i)
+          break
+        end
+      end
+    end
+  end
+
+  ns.Print(("Bought: %d items for %s (expected profit at purchase: %s)"):format(#purchases, ns.Money(spent), ns.Money(expected)))
+  ns.Print(("Sold: %d items for %s (%s after the AH cut)"):format(#sales, ns.Money(gross), ns.Money(net)))
+  ns.Print(("Flips (sold after buying with Suffix Sniper): %d, profit %s"):format(flips, ns.Money(flipProfit)))
+end

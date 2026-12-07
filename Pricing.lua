@@ -15,14 +15,40 @@ function Pricing.HasAuctionator()
     and type(Auctionator.API.v1) == "table"
 end
 
---- TSM value for the exact item variant (its item string keeps the suffix).
-function Pricing.TSM(link)
-  if not Pricing.HasTSM() or not link then return nil end
-  local ok, itemString = pcall(TSM_API.ToItemString, link)
-  if not ok or not itemString then return nil end
-  local ok2, value = pcall(TSM_API.GetCustomPriceValue, ns.settings.tsmSource, itemString)
-  if ok2 and type(value) == "number" and value > 0 then return value end
+--[[ TradeSkillMaster. Its Forever data (from the TSM desktop app) is per plain item only:
+     every suffix of a green shares one realm market value, one region sale price and one
+     sale rate. So TSM gives the item's price level and how well it sells, and the suffix
+     premium (learned from Auctionator, below) scales it to the specific suffix. ]]
+
+--- Any TSM custom price string for an item string, or nil.
+function Pricing.TSMPrice(priceString, itemString)
+  if not Pricing.HasTSM() then return nil end
+  local ok, value = pcall(TSM_API.GetCustomPriceValue, priceString, itemString)
+  if ok and type(value) == "number" then return value end
   return nil
+end
+
+--- What the plain item sells for (default: region sale average).
+function Pricing.TSMBase(itemID)
+  local v = Pricing.TSMPrice(ns.settings.tsmBaseSource, "i:" .. itemID)
+  return v and v > 0 and v or nil
+end
+
+--- How well the plain item sells across the region: sale rate (0-1) and sold per day.
+--- TSM rounds custom prices to whole numbers, hence the scaling.
+function Pricing.SaleStats(itemID)
+  local itemString = "i:" .. itemID
+  local rate = Pricing.TSMPrice("DBRegionSaleRate*10000", itemString)
+  local perDay = Pricing.TSMPrice("DBRegionSoldPerDay*1000", itemString)
+  return rate and rate / 10000, perDay and perDay / 1000
+end
+
+--- The deposit for one listing, estimated as a share of the vendor price (Forever's exact
+--- deposit rules aren't exposed). Used to cost expired listings of slow sellers.
+function Pricing.Deposit(itemID)
+  local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(itemID))
+  if not vendor or vendor <= 0 then return 0 end
+  return math.floor(vendor * ns.settings.depositPct + 0.5)
 end
 
 --[[ Auctionator's price history. On Forever, Auctionator records every scan per item AND
@@ -83,6 +109,100 @@ function Pricing.AuctionatorHistory(itemID, suffix)
   return Pricing.AuctionatorHistoryByKey(Pricing.AuctionatorKey(itemID, suffix), ns.settings.minHistoryDays)
 end
 
+--[[ Suffix premiums, learned across every item in Auctionator's history: how much each
+     suffix sells for compared with the typical (median) suffix of the same item, by
+     item-level band. Rebuilt once a day; the walk is spread over several frames. ]]
+
+Pricing.premiums = nil
+local building = false
+
+local function ItemLevelBand(itemID)
+  local level
+  if C_Item.GetDetailedItemLevelInfo then level = C_Item.GetDetailedItemLevelInfo(itemID) end
+  if not level and C_Item.GetItemInfo then level = select(4, C_Item.GetItemInfo(itemID)) end
+  return Logic.LevelBand(level)
+end
+
+--- Median of an Auctionator entry's daily prices over recent days, not counting today.
+local function EntryValue(entry, today, minDays)
+  if type(entry) ~= "table" or type(entry.h) ~= "table" then return nil end
+  local days = {}
+  for day in pairs(entry.h) do
+    local d = tonumber(day)
+    if d and d ~= today then days[#days + 1] = d end
+  end
+  if #days < minDays then return nil end
+  table.sort(days, function(a, b) return a > b end)
+  local values = {}
+  for i = 1, math.min(#days, ns.settings.historyDays) do
+    values[i] = entry.h[tostring(days[i])] or entry.h[days[i]]
+  end
+  return Logic.Median(values)
+end
+
+function Pricing.RebuildPremiums()
+  local db = AuctionatorDB()
+  local labels = type(Auctionator) == "table" and Auctionator.Utilities and Auctionator.Utilities.SuffixLabels
+  if building or not db or type(db.db) ~= "table" or type(labels) ~= "table" then return false end
+  building = true
+  local today = AuctionatorToday()
+  local keys = {}
+  for key in pairs(db.db) do
+    if type(key) == "string" and key:sub(1, 3) == "gr:" then keys[#keys + 1] = key end
+  end
+  local items, i = {}, 1
+  local function Step()
+    local last = math.min(i + 400, #keys)
+    for index = i, last do
+      local itemID, suffixIndex = keys[index]:match("^gr:(%d+):(%d+)$")
+      local suffix = suffixIndex and labels[tonumber(suffixIndex)]
+      if suffix then
+        local value = EntryValue(db.db[keys[index]], today, 2)
+        if value and value > 0 then
+          itemID = tonumber(itemID)
+          local item = items[itemID]
+          if not item then
+            item = { band = ItemLevelBand(itemID), suffixes = {} }
+            items[itemID] = item
+          end
+          item.suffixes[suffix] = value
+        end
+      end
+    end
+    i = last + 1
+    if i <= #keys then
+      C_Timer.After(0, Step)
+    else
+      Pricing.premiums = Logic.SuffixPremiums(items, 3, ns.settings.minPremiumSamples)
+      Pricing.premiumsDay = today
+      building = false
+      if ns.UI then ns.UI.Refresh() end
+    end
+  end
+  Step()
+  return true
+end
+
+--- Rebuild if missing or from an earlier day.
+function Pricing.EnsurePremiums()
+  if not Pricing.premiums or Pricing.premiumsDay ~= AuctionatorToday() then
+    Pricing.RebuildPremiums()
+  end
+end
+
+ns.On("PLAYER_LOGIN", function()
+  C_Timer.After(5, function() pcall(Pricing.RebuildPremiums) end)
+end)
+
+--- Model value: TSM's sale price for the plain item x this suffix's premium.
+--- Returns value, tsmBase, premium (any may be nil).
+function Pricing.Model(itemID, suffix)
+  local base = Pricing.TSMBase(itemID)
+  local premium = Logic.Premium(Pricing.premiums, suffix, ItemLevelBand(itemID))
+  if base and premium then return math.floor(base * premium + 0.5), base, premium end
+  return nil, base, premium
+end
+
 local function ItemHistory(itemID)
   local h = ns.db.history[itemID]
   if not h then
@@ -134,13 +254,21 @@ function Pricing.BasePrice(itemID)
   return (Pricing.AuctionatorHistoryByKey(tostring(itemID), 1))
 end
 
---- All prices for one listing, plus the one chosen by the current mode.
-function Pricing.Value(link, itemID, suffix)
+--- All prices for one item + suffix, plus the one chosen by the current mode.
+--- fullName ("Bandit's Cloak of the Monkey") finds our own sales of it.
+function Pricing.Value(itemID, suffix, fullName)
+  local s = ns.settings
+  local history, historyDays = Pricing.History(itemID, suffix)
+  local auctionator, auctionatorDays = Pricing.AuctionatorHistory(itemID, suffix)
+  local sales, salesCount = nil, 0
+  if ns.Sales then sales, salesCount = ns.Sales.Value(fullName) end
+  local model, tsmBase, premium = Pricing.Model(itemID, suffix)
   local sources = {
-    history = (Pricing.History(itemID, suffix)),
-    tsm = Pricing.TSM(link),
-    auctionator = (Pricing.AuctionatorHistory(itemID, suffix)),
+    history = history, historyDays = historyDays,
+    auctionator = auctionator, auctionatorDays = auctionatorDays,
+    sales = sales, salesCount = salesCount,
+    model = model, tsmBase = tsmBase, premium = premium,
   }
-  local value, source = Logic.ChooseValue(sources, ns.settings.priceMode)
+  local value, source = Logic.ChooseValue(sources, s.priceMode, s.blendDays)
   return value, source, sources
 end
