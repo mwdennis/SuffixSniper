@@ -75,15 +75,16 @@ local function ProcessResults()
   local wantName = deal.name or Logic.NameFromLink(deal.link)
   local n = C_AuctionHouse.GetNumItemSearchResults(Buyer.key) or 0
   local best, firstName
+  local listings = {} -- every listing of this item + suffix (not yours), for the competition
   for i = 1, n do
     local r = C_AuctionHouse.GetItemSearchResultInfo(Buyer.key, i)
     local name = r and Logic.NameFromLink(r.itemLink)
     firstName = firstName or name
-    if r and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem
-        and name == wantName
-        and r.buyoutAmount <= deal.buyout
-        and (not best or r.buyoutAmount < best.buyoutAmount) then
-      best = r
+    if r and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem and name == wantName then
+      listings[#listings + 1] = r
+      if r.buyoutAmount <= deal.buyout and (not best or r.buyoutAmount < best.buyoutAmount) then
+        best = r
+      end
     end
   end
   Buyer.debug.results = n
@@ -92,11 +93,41 @@ local function ProcessResults()
   if best then
     Buyer.result = best
     StoreReady(best.auctionID, best.buyoutAmount)
-    SetState("ready", ("Found at %s. Click Buy to purchase."):format(ns.Money(best.buyoutAmount)))
+    SetState("ready", Buyer.CheckCompetition(deal, best, listings))
   else
     SendNext()
   end
   return true
+end
+
+--- Now that every listing of the item + suffix is loaded, recheck the deal against the
+--- others: you'll have to list just under the cheapest of them. Updates the deal's numbers
+--- and the tooltip's market record, and returns the status message.
+function Buyer.CheckCompetition(deal, best, listings)
+  local s = ns.settings
+  local others = {}
+  for _, r in ipairs(listings) do
+    if r ~= best then others[#others + 1] = r.buyoutAmount / math.max(r.quantity or 1, 1) end
+  end
+  table.sort(others)
+  ns.db.market[deal.name] = { lowest = others[1] and math.floor(others[1]), count = #others, time = GetServerTime() }
+
+  local resale = Logic.ResalePrice(deal.value, others[1], s.undercut)
+  local r = Logic.EvaluateListing(best.buyoutAmount, 1, resale, deal.base, s, deal.relistCost)
+  deal.resale, deal.competitorPrice, deal.others = resale, others[1], #others
+  local found = ("Found at %s."):format(ns.Money(best.buyoutAmount))
+  if r then
+    deal.profit, deal.discount = r.profit, r.discount
+    if #others == 0 then
+      return found .. (" No others listed - list at about %s (profit %s). Click Buy."):format(ns.Money(resale), ns.Money(r.profit))
+    end
+    return found .. (" %d other%s listed from %s - list at %s (profit %s). Click Buy."):format(
+      #others, #others == 1 and "" or "s", ns.Money(others[1]), ns.Money(resale), ns.Money(r.profit))
+  end
+  local profit = math.floor(resale * (1 - s.ahCut) - best.buyoutAmount - (deal.relistCost or 0))
+  deal.profit = profit
+  return ("|cffff8040Careful:|r %d other%s listed from %s, so you'd list at %s and make only %s. Buy anyway?"):format(
+    #others, #others == 1 and "" or "s", ns.Money(others[1]), ns.Money(resale), ns.Money(profit))
 end
 
 local function OnTimeout()
@@ -251,8 +282,11 @@ function Buyer.OnBought()
     time = GetServerTime(),
     link = p.result.itemLink or p.deal.link,
     price = p.result.buyoutAmount,
+    name = p.deal.name,
     value = p.deal.value,
-    expectedProfit = math.floor(p.deal.value * (1 - ns.settings.ahCut) * (p.deal.count or 1) - p.result.buyoutAmount),
+    resale = p.deal.resale,
+    expectedProfit = math.floor((p.deal.resale or p.deal.value) * (1 - ns.settings.ahCut) * (p.deal.count or 1)
+      - p.result.buyoutAmount - (p.deal.relistCost or 0)),
   })
   while #ns.db.purchases > 500 do table.remove(ns.db.purchases, 1) end
   RemoveDeal(p.deal)

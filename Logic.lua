@@ -143,8 +143,9 @@ end
 ---   model        TSM's sale price for the plain item x the suffix's learned premium
 --- "Direct" evidence is about this exact item + suffix: sales, then history, then
 --- Auctionator. Modes:
----   "blend" (default): direct evidence once it covers blendDays days; with less, the
----       average of direct and model; with none, the model
+---   "blend" (default): your own sales alone when there are enough; otherwise the average
+---       of the per-suffix history and the model when both exist, or whichever exists.
+---       With blendDays > 0, history covering that many days is used alone instead.
 ---   "history": direct evidence, else the model
 ---   "model":   the model, else direct evidence
 ---   "conservative": the lowest of all of them
@@ -175,7 +176,8 @@ function Logic.ChooseValue(sources, mode, blendDays)
     return model, model and "model" or nil
   end
   -- blend
-  if direct and (not model or days >= (blendDays or 7)) then return direct, label end
+  if direct and (label == "sales" or not model) then return direct, label end
+  if direct and (blendDays or 0) > 0 and days >= blendDays then return direct, label end
   if direct and model then return floor((direct + model) / 2 + 0.5), "blend" end
   return model, model and "model" or nil
 end
@@ -220,6 +222,19 @@ function Logic.SuffixPremiums(items, minVariants, minSamples)
   return out
 end
 
+--- This item's own premium for a suffix: its price / the median price of the item's
+--- priced suffixes. prices: { [suffix] = price }. nil without the suffix's price or with
+--- fewer than minVariants priced suffixes.
+function Logic.ItemPremium(prices, suffix, minVariants)
+  if not prices or not prices[suffix] then return nil end
+  local all = {}
+  for _, v in pairs(prices) do all[#all + 1] = v end
+  if #all < (minVariants or 3) then return nil end
+  local mid = Logic.Median(all, true)
+  if not mid or mid <= 0 then return nil end
+  return prices[suffix] / mid
+end
+
 --- The premium for a suffix at an item-level band, falling back to all item levels.
 function Logic.Premium(premiums, suffix, band)
   local e = premiums and premiums[suffix]
@@ -251,6 +266,30 @@ function Logic.PassesSellThrough(saleRate, soldPerDay, s)
     return false, "sold per day"
   end
   return true
+end
+
+--- What you can realistically resell for: the value, but no more than just under the
+--- cheapest competing listing of the same item + suffix (undercut by `undercut` copper).
+function Logic.ResalePrice(value, lowestCompetitor, undercut)
+  if not value then return nil end
+  if lowestCompetitor and lowestCompetitor > 0 then
+    return math.max(0, math.min(value, lowestCompetitor - (undercut or 0)))
+  end
+  return value
+end
+
+--- Sorted unit prices of a variant's listings, and for listing i the cheapest of the others.
+function Logic.LowestOther(sortedPrices, ownPrice)
+  -- The listing itself is one of the entries at its own price; skip one copy of it.
+  local skipped = false
+  for _, p in ipairs(sortedPrices) do
+    if not skipped and p == ownPrice then
+      skipped = true
+    else
+      return p
+    end
+  end
+  return nil
 end
 
 --- "12.5" / "12g" / "12g50s" / "50s" -> copper
