@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.10
+
+- Analyze no longer shows listings you've bought, or that Find found gone: they're taken out of the saved scan. For summary scans, the next-cheapest listing Find saw takes the bought one's place, so Analyze judges what's actually left
+
 ## v0.1.9
 
 - **Competing listings count.** A deal's resale price is now the lower of its value and just under the cheapest other listing of the same item + suffix (`/ssn undercut`, default 1s), and profit is worked out from that. Replicate scans see every listing; for summary scans, **Find** loads them and rechecks the deal, warning before you buy if the others make it unprofitable
