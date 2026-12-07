@@ -54,6 +54,33 @@ local function StopWaiting()
   Scanner.waitingSince = nil
 end
 
+-- Runs whenever anything calls C_AuctionHouse.ReplicateItems() - our button, or
+-- Auctionator (its manual Full Scan or its automatic one). From here we wait for the data.
+local ourRequest = false
+local function OnScanRequested()
+  local who = ourRequest and "Full scan requested" or "Auctionator (or another addon) started a full scan"
+  ourRequest = false
+  if waitTicker then waitTicker:Cancel() end
+  Scanner.waitingSince = GetTime()
+  Scanner.requestedBy = who
+  ns.status = who .. " - waiting for the server's data..."
+  waitTicker = C_Timer.NewTicker(1, function()
+    local waited = math.floor(GetTime() - Scanner.waitingSince)
+    if waited >= WAIT_TIMEOUT then
+      StopWaiting()
+      ns.status = "No scan data came back. Usually that means a full scan ran in the last 15 minutes (the limit is per account) - try again later."
+      ns.Print(ns.status)
+    else
+      ns.status = ("%s - waiting for the server's data... %ds"):format(who, waited)
+    end
+    Refresh()
+  end)
+  Refresh()
+end
+if C_AuctionHouse and C_AuctionHouse.ReplicateItems then
+  hooksecurefunc(C_AuctionHouse, "ReplicateItems", OnScanRequested)
+end
+
 function Scanner.FullScan()
   if not Scanner.CanFullScan() or Scanner.waitingSince then return end
   local left = Scanner.CooldownLeft()
@@ -61,21 +88,8 @@ function Scanner.FullScan()
     ns.status = ("The server only allows a full scan about every 15 minutes. Next one in %s."):format(Clock(left))
     return Refresh()
   end
+  ourRequest = true
   C_AuctionHouse.ReplicateItems()
-  Scanner.waitingSince = GetTime()
-  ns.status = "Full scan requested - waiting for the server's data..."
-  waitTicker = C_Timer.NewTicker(1, function()
-    local waited = math.floor(GetTime() - Scanner.waitingSince)
-    if waited >= WAIT_TIMEOUT then
-      StopWaiting()
-      ns.status = "No scan data came back. Usually that means a full scan (maybe Auctionator's) ran in the last 15 minutes - try again later."
-      ns.Print(ns.status)
-    else
-      ns.status = ("Full scan requested - waiting for the server's data... %ds"):format(waited)
-    end
-    Refresh()
-  end)
-  Refresh()
 end
 
 local function Finish(groups, stats, record)
@@ -200,8 +214,15 @@ function Scanner.Analyze(record)
 end
 
 -- Fires when a full scan's data is ready, whether Auctionator or we started it.
+-- This event fires once when a full scan's data arrives, and then again many times as
+-- item details load (including while we read them). Only treat it as a new scan when one
+-- was requested, or when no scan data has arrived in the last 5 minutes.
 local debounce
+local lastDataTime -- GetTime() when the current scan's data arrived
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function()
+  local isNewScan = Scanner.waitingSince ~= nil or not lastDataTime or GetTime() - lastDataTime > 300
+  if not isNewScan then return end
+  lastDataTime = GetTime()
   -- Data arrived: this also starts the server's cooldown, whoever asked for the scan.
   ns.db.lastFullScan = GetServerTime()
   Scanner.lastDataAt = GetServerTime()
@@ -221,4 +242,17 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
     StopWaiting()
     ns.status = "Auction house closed while waiting for scan data."
   end
+end)
+
+-- If the game still holds data from an earlier full scan when the auction house opens,
+-- say so, since Analyze can check it without waiting for a new scan.
+ns.On("AUCTION_HOUSE_SHOW", function()
+  C_Timer.After(1, function()
+    if Scanner.waitingSince or Scanner.analysing then return end
+    local n = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
+    if n > 0 then
+      ns.status = ("Data from an earlier full scan is still loaded (%d auctions) - click Analyze to check it."):format(n)
+      Refresh()
+    end
+  end)
 end)

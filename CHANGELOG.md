@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.7
+
+- Notices when Auctionator starts a full scan (including its automatic one) and shows the same waiting/progress status as our own scans; the results are analysed automatically
+- A scan is only analysed once: the follow-up "data loading" events the game fires afterwards no longer restart the analysis or reset the cooldown
+- When the auction house opens with earlier full-scan data still loaded, the status says so and Analyze can check it straight away
+
 ## v0.1.6
 
 - Full Scan shows what's happening: a waiting timer after you click, a progress percentage while analysing, and a chat message and sound when it's done
