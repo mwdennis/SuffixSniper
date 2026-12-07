@@ -234,6 +234,7 @@ local function Evaluate(batch, record, label)
             r.display = DisplayName(e)
             r.itemKey = e.itemKey
             r.entry = e -- so a bought or vanished listing can be taken out of the saved scan
+            r.soldCount, r.lastSale = ns.Sales.SoldBefore(e.name)
             if not e.link then r.previewLink = Scanner.PreviewLink(itemID, suffix, e.name) end
             r.itemID = itemID
             r.suffix = suffix
@@ -254,8 +255,8 @@ local function Evaluate(batch, record, label)
       end
     end
   end
-  table.sort(deals, function(a, b) return a.profit > b.profit end)
   ns.deals = deals
+  if ns.UI and ns.UI.SortDeals then ns.UI.SortDeals() end
   lastScan = { batch = batch, label = label }
 
   Scanner.analysing = false

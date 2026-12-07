@@ -37,20 +37,32 @@ end
 
 local frame, tab, rows, buttons
 local offset, selected = 0, nil
-local sortKey, sortDesc = "profit", true
+-- Default sort: Under % (discount), highest first. Suffixes you've sold before always
+-- come first; within each group, the chosen column decides.
+local sortKey, sortDesc = "discount", true
 
 local function SortDeals()
   local key = sortKey
-  if key == "name" or key == "source" or key == "note" then key = "profit" end
+  if key == "name" or key == "source" or key == "note" then key = "discount" end
   table.sort(ns.deals, function(a, b)
+    local soldA, soldB = (a.soldCount or 0) > 0, (b.soldCount or 0) > 0
+    if soldA ~= soldB then return soldA end
     if sortDesc then return (a[key] or 0) > (b[key] or 0) end
     return (a[key] or 0) < (b[key] or 0)
   end)
 end
+UI.SortDeals = SortDeals
 
 -- Short notes for the list; long = true for the row tooltip's full version.
 local function NoteFor(d, long)
   local parts = {}
+  if (d.soldCount or 0) > 0 then
+    local sale = d.lastSale
+    parts[#parts + 1] = long and sale
+      and ("|cffffd100you've sold this suffix %d time%s, last on %s for %s|r"):format(
+        d.soldCount, d.soldCount == 1 and "" or "s", date("%b %d", sale.time), ns.Money(sale.price))
+      or ("|cffffd100sold %dx|r"):format(d.soldCount)
+  end
   if d.pricedAsBase then
     parts[#parts + 1] = long and "|cff40ff40priced like an ordinary suffix|r" or "|cff40ff40base|r"
   end
@@ -108,6 +120,12 @@ local function CreateRow(parent, index)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -58 - (index - 1) * ROW_HEIGHT)
   row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -58 - (index - 1) * ROW_HEIGHT)
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+  -- Gold tint for suffixes you've sold before.
+  row.soldTex = row:CreateTexture(nil, "BACKGROUND", nil, -1)
+  row.soldTex:SetAllPoints()
+  row.soldTex:SetColorTexture(1, 0.82, 0, 0.12)
+  row.soldTex:Hide()
 
   row.selectedTex = row:CreateTexture(nil, "BACKGROUND")
   row.selectedTex:SetAllPoints()
@@ -829,6 +847,7 @@ function UI.Refresh()
       row.cells[6]:SetText(SOURCE_LABEL[d.source] or d.source or "")
       row.cells[7]:SetText(NoteFor(d))
       row.selectedTex:SetShown(d == selected)
+      row.soldTex:SetShown((d.soldCount or 0) > 0)
       row:Show()
     else
       row:Hide()
