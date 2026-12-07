@@ -205,6 +205,36 @@ function Ledger.Owned()
   return listed, pending, owned.time
 end
 
+--- Prints every item name where your unsold Suffix Sniper buys and your auctions
+--- (listed or sold, from the last look) disagree.
+function Ledger.PrintMismatches()
+  local st = Ledger.Stats()
+  local owned = DB().owned
+  local onAH = {}
+  for _, list in ipairs({ owned.listed or {}, owned.pending or {} }) do
+    for _, a in ipairs(list) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
+  end
+  local held = st and st.heldByName or {}
+  local names = {}
+  for name in pairs(held) do names[name] = true end
+  for name in pairs(onAH) do names[name] = true end
+  local rows = {}
+  for name in pairs(names) do
+    if (held[name] or 0) ~= (onAH[name] or 0) then rows[#rows + 1] = name end
+  end
+  table.sort(rows)
+  if #rows == 0 then return ns.Print("Every unsold Suffix Sniper buy is on the AH, and nothing else with those names is.") end
+  ns.Print(("%d item names don't match (bought and unsold / on the AH):"):format(#rows))
+  for _, name in ipairs(rows) do
+    local times = {}
+    for _, p in ipairs(ns.db.purchases or {}) do
+      if (p.name or Logic.NameFromLink(p.link)) == name then times[#times + 1] = date("%b %d %H:%M", p.time) end
+    end
+    ns.Print(("  %s: %d / %d  (bought %s)"):format(name, held[name] or 0, onAH[name] or 0,
+      #times > 0 and table.concat(times, ", ") or "never"))
+  end
+end
+
 -- Profit for today, the last 7 days and all time; recomputed when anything changes.
 local cached, cacheKey
 function Ledger.Stats()

@@ -277,6 +277,9 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     ns.Sales.AddDirect(name, price, "manual")
     ns.Print(("Recorded %s as sold for %s."):format(name, ns.Money(price)))
     return
+  elseif cmd == "ledger" then
+    ns.Ledger.PrintMismatches()
+    return
   elseif cmd == "sales" then
     ns.Sales.PrintRecent(10)
     return
