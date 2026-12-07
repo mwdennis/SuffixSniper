@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.17
+
+- Sniper tab restyled like Auctionator: raised tab-style column headers with a sort arrow on the sorted column (down = highest first), divider lines between columns, and each setting at the top in its own matching box (hover one for the command that changes it)
+
 ## v0.1.16
 
 - Deals for item + suffixes **you've sold before** (from your sale mails) are highlighted in gold, noted "sold 2x", and listed first; the row tooltip says when you last sold one and for how much
