@@ -9,13 +9,13 @@ local ROW_HEIGHT = 20
 local DISPLAY_MODE = { "SuffixSniperFrame" }
 
 local COLUMNS = {
-  { key = "name",     title = "Item",   width = 250, justify = "LEFT" },
+  { key = "name",     title = "Item",   width = 235, justify = "LEFT" },
   { key = "buyout",   title = "Buyout", width = 95,  justify = "RIGHT" },
   { key = "resale",   title = "Resell at", width = 95, justify = "RIGHT" },
   { key = "profit",   title = "Profit", width = 95,  justify = "RIGHT" },
   { key = "discount", title = "Under",  width = 55,  justify = "RIGHT" },
-  { key = "source",   title = "Price",  width = 80,  justify = "LEFT" },
-  { key = "note",     title = "Note",   width = 110, justify = "LEFT" },
+  { key = "source",   title = "Price",  width = 75,  justify = "LEFT" },
+  { key = "note",     title = "Note",   fill = true, justify = "LEFT" }, -- stretches to the panel's edge
 }
 
 local SOURCE_LABEL = { history = "own scans", auctionator = "Auctionator", model = "TSM model", blend = "blend", sales = "your sales" }
@@ -42,16 +42,24 @@ local function SortDeals()
   end)
 end
 
-local function NoteFor(d)
+-- Short notes for the list; long = true for the row tooltip's full version.
+local function NoteFor(d, long)
   local parts = {}
-  if d.pricedAsBase then parts[#parts + 1] = "|cff40ff40base price|r" end
-  if d.premiumWhy == "auto" then parts[#parts + 1] = "auto-premium" end
+  if d.pricedAsBase then
+    parts[#parts + 1] = long and "|cff40ff40priced like an ordinary suffix|r" or "|cff40ff40base|r"
+  end
   if (d.count or 1) > 1 then parts[#parts + 1] = "x" .. d.count end
   if (d.others or 0) > 0 then
-    parts[#parts + 1] = d.competitorPrice and ("%d others from %s"):format(d.others, ns.Money(d.competitorPrice))
-      or (d.others .. " others listed")
+    if d.competitorPrice then
+      parts[#parts + 1] = (long and "%d other%s listed from %s" or "%d%s from %s"):format(
+        d.others, long and (d.others == 1 and "" or "s") or "", ns.Money(d.competitorPrice))
+    else
+      parts[#parts + 1] = long and (d.others .. " others listed (prices known after Find)") or (d.others .. " listed")
+    end
   end
-  return table.concat(parts, ", ")
+  if long and d.premiumWhy == "auto" then parts[#parts + 1] = "premium suffix by price (not on your list)" end
+  if long and d.premiumWhy == "learned" then parts[#parts + 1] = "premium suffix by learned premium (not on your list)" end
+  return table.concat(parts, long and "; " or ", ")
 end
 
 local function ShowRowTooltip(row)
@@ -63,6 +71,8 @@ local function ShowRowTooltip(row)
   GameTooltip:AddLine("Suffix Sniper", 0.2, 1, 0.6)
   local s = d.sources or {}
   local function Line(left, right) GameTooltip:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1) end
+  local notes = NoteFor(d, true)
+  if notes ~= "" then GameTooltip:AddLine("Notes: " .. notes, 1, 0.82, 0, true) end
   Line("Value used (" .. (SOURCE_LABEL[d.source] or d.source or "?") .. ")", ns.Money(d.value))
   Line("Cheapest other listing", d.competitorPrice and ns.Money(d.competitorPrice)
     or ((d.others or 0) > 0 and (d.others .. " others, prices known after Find") or "none"))
@@ -86,9 +96,7 @@ local function CreateRow(parent, index)
   local row = CreateFrame("Button", nil, parent)
   row:SetHeight(ROW_HEIGHT)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -58 - (index - 1) * ROW_HEIGHT)
-  local total = 0
-  for _, col in ipairs(COLUMNS) do total = total + col.width end
-  row:SetWidth(total)
+  row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -58 - (index - 1) * ROW_HEIGHT)
   row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 
   row.selectedTex = row:CreateTexture(nil, "BACKGROUND")
@@ -101,11 +109,15 @@ local function CreateRow(parent, index)
   for i, col in ipairs(COLUMNS) do
     local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fs:SetPoint("LEFT", row, "LEFT", x + 4, 0)
-    fs:SetWidth(col.width - 8)
+    if col.fill then
+      fs:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    else
+      fs:SetWidth(col.width - 8)
+    end
     fs:SetJustifyH(col.justify)
     fs:SetWordWrap(false)
     row.cells[i] = fs
-    x = x + col.width
+    x = x + (col.width or 0)
   end
 
   row:SetScript("OnClick", function(self)
@@ -155,8 +167,13 @@ local function CreateMainFrame()
   local x = 0
   for _, col in ipairs(COLUMNS) do
     local h = CreateFrame("Button", nil, frame)
-    h:SetSize(col.width, 18)
+    h:SetHeight(18)
     h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -36)
+    if col.fill then
+      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10, -36)
+    else
+      h:SetWidth(col.width)
+    end
     local fs = h:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     fs:SetPoint("LEFT", 4, 0)
     fs:SetPoint("RIGHT", -4, 0)
@@ -167,7 +184,7 @@ local function CreateMainFrame()
       SortDeals()
       UI.Refresh()
     end)
-    x = x + col.width
+    x = x + (col.width or 0)
   end
 
   rows = {}
