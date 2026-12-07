@@ -199,8 +199,8 @@ local function MakeTab(parent, height)
 end
 
 -- Small arrow on the sorted column: down = highest first, up = lowest first.
-local function MakeSortArrow(tab)
-  local arrow = tab:CreateTexture(nil, "OVERLAY")
+local function MakeSortArrow(header)
+  local arrow = header:CreateTexture(nil, "OVERLAY")
   if not pcall(arrow.SetAtlas, arrow, "auctionhouse-ui-sortarrow", true) then
     arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
     arrow:SetSize(9, 8)
