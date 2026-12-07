@@ -27,6 +27,15 @@ local function Index()
   return byName
 end
 
+--- How many times you've sold exactly this item + suffix (any time on record), and the
+--- most recent sale.
+function Sales.SoldBefore(fullName)
+  if not fullName or not ns.db then return 0, nil end
+  local list = Index()[fullName]
+  if not list or #list == 0 then return 0, nil end
+  return #list, list[#list]
+end
+
 --- Median unit price of our recent sales of exactly this item + suffix, once there are
 --- at least minSales of them. Returns value, count.
 function Sales.Value(fullName)

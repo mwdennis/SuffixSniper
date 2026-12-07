@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.16
+
+- Deals for item + suffixes **you've sold before** (from your sale mails) are highlighted in gold, noted "sold 2x", and listed first; the row tooltip says when you last sold one and for how much
+- The deal list is sorted by **Under %**, highest first, by default (previously-sold suffixes still on top; clicking a column sorts by it within each group)
+
 ## v0.1.15
 
 - The Sniper tab's header also shows Max buy (between Min profit and Min under) and the Selling tab Markup (after Min under)
