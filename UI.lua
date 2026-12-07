@@ -363,7 +363,6 @@ local function CreateMainFrame()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
     frame.settingBoxes[i] = box
-    prev = box
   end
 
   -- Column headers (click to sort) and the dividers between columns.
