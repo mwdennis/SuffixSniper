@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.11
+
+- Summary scans now check (nearly) everything: right after Auctionator's scan most items' details haven't loaded, and those results were skipped (e.g. 25,190 of 25,315). They're now retried every second for up to 20 seconds before the scan is analysed
+- Deal tooltips for summary-scan deals show the suffix's actual stats (a link built from the suffix's bonus ID) instead of Blizzard's generic "items in this group may vary"; after Find they show the exact auction
+
 ## v0.1.10
 
 - Relisting costs use WoW Forever's faction auction house deposits: 5% (2h), 20% (8h) or 60% (24h) of the vendor price, at least 1 copper. `/ssn duration` (2, 8 or 24) sets your usual listing duration (default 8h) and replaces `/ssn deposit`

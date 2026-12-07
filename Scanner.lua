@@ -90,13 +90,11 @@ local function NewBatch(total)
 end
 
 --- Add one auction (replicate) or one cheapest-per-variant result (summary) to a batch.
+--- Returns "missing" when the item's name hasn't loaded yet (so the caller can retry).
 local function AddListing(batch, itemID, fullName, quality, buyout, count, extra)
   if not itemID or not buyout or buyout <= 0 or not ns.settings.qualities[quality] then return end
   local baseName = BaseName(itemID)
-  if not fullName or not baseName then
-    batch.stats.missing = batch.stats.missing + 1
-    return
-  end
+  if not fullName or not baseName then return "missing" end
   local suffix = Logic.ParseSuffix(fullName, baseName)
   if not suffix then return end
   batch.stats.suffixed = batch.stats.suffixed + 1
@@ -135,6 +133,38 @@ local function PruneMarket()
   for name, m in pairs(ns.db.market) do
     if m.time < cutoff then ns.db.market[name] = nil end
   end
+end
+
+--[[ Summary results have no item link, and Blizzard's tooltip for a bare item key is the
+     generic "items in this group may vary". Auctionator maps each Forever suffix to the
+     game's bonus ID, so an item link for the exact item + suffix can be built, and its
+     tooltip shows the suffix's stats. ]]
+local bonusBySuffix
+local function SuffixBonusIDs(suffix)
+  if not bonusBySuffix then
+    local U = type(Auctionator) == "table" and Auctionator.Utilities
+    if type(U) ~= "table" or type(U.SuffixBonusIDs) ~= "table" or type(U.SuffixLabels) ~= "table" then return nil end
+    bonusBySuffix = {}
+    for bonusID, index in pairs(U.SuffixBonusIDs) do
+      local label = U.SuffixLabels[index]
+      if label then
+        bonusBySuffix[label] = bonusBySuffix[label] or {}
+        table.insert(bonusBySuffix[label], bonusID)
+      end
+    end
+  end
+  return bonusBySuffix[suffix]
+end
+
+function Scanner.PreviewLink(itemID, suffix, fullName)
+  local ids = SuffixBonusIDs(suffix)
+  if not ids or #ids == 0 then return nil end
+  -- Several bonus IDs can share a suffix name; pick the one whose item name matches.
+  for _, bonusID in ipairs(ids) do
+    local link = ("item:%d::::::::::::1:%d"):format(itemID, bonusID)
+    if #ids == 1 or C_Item.GetItemNameByID(link) == fullName then return link end
+  end
+  return ("item:%d::::::::::::1:%d"):format(itemID, ids[1])
 end
 
 local function DisplayName(e)
@@ -204,6 +234,7 @@ local function Evaluate(batch, record, label)
             r.display = DisplayName(e)
             r.itemKey = e.itemKey
             r.entry = e -- so a bought or vanished listing can be taken out of the saved scan
+            if not e.link then r.previewLink = Scanner.PreviewLink(itemID, suffix, e.name) end
             r.itemID = itemID
             r.suffix = suffix
             r.suffixID = e.link and Logic.SuffixIDFromLink(e.link) or 0
@@ -263,7 +294,9 @@ local function FromReplicateInfo(batch, info, link, me)
     end
     return
   end
-  AddListing(batch, itemID, Logic.NameFromLink(link), quality, buyout, count, { link = link, owner = owner })
+  if AddListing(batch, itemID, Logic.NameFromLink(link), quality, buyout, count, { link = link, owner = owner }) == "missing" then
+    batch.stats.missing = batch.stats.missing + 1
+  end
 end
 
 --- Auctionator replicate scan: a list of { replicateInfo, itemLink, timeLeft }.
@@ -277,23 +310,51 @@ local function AnalyzeAuctionatorReplicate(data)
 end
 
 --- Auctionator summary scan: browse results { itemKey, minPrice, totalQuantity, ... }.
---- The item + suffix name comes from the item key (Auctionator has already loaded it).
+--- The item + suffix name comes from the item key. Right after the scan most of those
+--- details haven't loaded yet (asking for them starts loading them), so results without
+--- them are retried every second for up to 20 seconds before the scan is analysed.
+local SUMMARY_RETRIES = 20
 local function AnalyzeAuctionatorSummary(results)
+  local label = "Auctionator, summary mode"
   local batch = NewBatch(#results)
-  InChunks(#results, "Auctionator's summary scan", function(i)
-    local r = results[i]
-    if not r or not r.itemKey or (r.totalQuantity or 0) == 0 then return end
+  local pending = {}
+
+  -- true when the result is dealt with (added or not relevant), false if details are missing
+  local function Try(r)
+    if not r or not r.itemKey or (r.totalQuantity or 0) == 0 then return true end
     local key = r.itemKey
-    if key.battlePetSpeciesID and key.battlePetSpeciesID ~= 0 then return end
+    if key.battlePetSpeciesID and key.battlePetSpeciesID ~= 0 then return true end
     local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, key)
-    if not ok or not info then
-      batch.stats.missing = batch.stats.missing + 1
-      return
+    if not ok or not info then return false end
+    if info.isCommodity or not ns.settings.qualities[info.quality] then return true end
+    return AddListing(batch, key.itemID, info.itemName, info.quality, r.minPrice, 1,
+      { itemKey = key, available = r.totalQuantity }) ~= "missing"
+  end
+
+  local attempt = 0
+  local function Retry()
+    attempt = attempt + 1
+    local still = {}
+    for _, r in ipairs(pending) do
+      if not Try(r) then still[#still + 1] = r end
     end
-    if info.isCommodity then return end
-    AddListing(batch, key.itemID, info.itemName, info.quality, r.minPrice, 1,
-      { itemKey = key, available = r.totalQuantity })
-  end, function() Evaluate(batch, false, "Auctionator, summary mode") end)
+    pending = still
+    if #pending == 0 or attempt >= SUMMARY_RETRIES then
+      batch.stats.missing = #pending
+      Evaluate(batch, false, label)
+    else
+      Scanner.analysing = true
+      ns.status = ("Loading item details for the scan: %d left..."):format(#pending)
+      Refresh()
+      C_Timer.After(1, Retry)
+    end
+  end
+
+  InChunks(#results, "Auctionator's summary scan", function(i)
+    if not Try(results[i]) then pending[#pending + 1] = results[i] end
+  end, function()
+    if #pending > 0 then C_Timer.After(1, Retry) else Evaluate(batch, false, label) end
+  end)
 end
 
 --- The game's replicate data, read directly (no Auctionator, or Analyze with no last scan).
