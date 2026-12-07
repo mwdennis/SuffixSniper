@@ -6,7 +6,10 @@ ns.UI = UI
 
 local MAX_ROWS = 40        -- rows created; as many as fit are shown
 local ROW_HEIGHT = 20
-local LIST_TOP = -58       -- first row's top, below the column headers
+local BOX_HEIGHT = 19
+local BOX_TOP = -4         -- top of the two rows of setting boxes
+local HEADER_TOP = BOX_TOP - 2 * BOX_HEIGHT - 2 - 6
+local LIST_TOP = HEADER_TOP - 22  -- first row's top, below the column headers
 local LIST_BOTTOM = 40     -- space kept for the buttons under the list
 local SCROLLBAR_SPACE = 22
 local visibleRows = 16
@@ -245,14 +248,24 @@ local function MakeSortArrow(header)
 end
 
 -- The settings shown in boxes along the top, and the command that changes each.
+-- Setting boxes at the top, in columns of up to two (col, row); span = both rows.
+local function OnOff(on) return on and "|cff40ff40on|r" or "|cffff4040off|r" end
 local SETTING_BOXES = {
-  { function() return "TSM: " .. (ns.Pricing.HasTSM() and "|cff40ff40on|r" or "|cffff4040off|r") end, "TradeSkillMaster price data" },
-  { function() return "Auctionator: " .. (ns.Pricing.HasAuctionator() and "|cff40ff40on|r" or "|cffff4040off|r") end, "Auctionator scans and price history" },
-  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative" },
-  { function() return "Min profit: " .. ns.Money(ns.settings.minProfit) end, "/ssn minprofit <gold>" },
-  { function() return "Max buy: " .. (ns.settings.maxBuyout > 0 and ns.Money(ns.settings.maxBuyout) or "none") end, "/ssn maxbuy <gold> (0 = no cap)" },
-  { function() return ("Min under: %d%%"):format(ns.settings.minDiscount * 100 + 0.5) end, "/ssn discount <percent>" },
-  { function() return ("Markup: %d%%"):format(ns.settings.markup * 100 + 0.5) end, "/ssn markup <percent> (Auctionator Selling tab)" },
+  { function() return "TSM: " .. OnOff(ns.Pricing.HasTSM()) end, "TradeSkillMaster price data", col = 1, row = 1 },
+  { function() return "Auctionator: " .. OnOff(ns.Pricing.HasAuctionator()) end, "Auctionator scans and price history", col = 1, row = 2 },
+  { function() return "Price mode: " .. ns.settings.priceMode end, "/ssn mode blend, history, model or conservative", col = 2, row = 1, span = true },
+  { function() return "Min profit: " .. ns.Money(ns.settings.minProfit) end, "/ssn minprofit <gold>", col = 3, row = 1 },
+  { function() return "Max buy: " .. (ns.settings.maxBuyout > 0 and ns.Money(ns.settings.maxBuyout) or "none") end, "/ssn maxbuy <gold> (0 = no cap)", col = 3, row = 2 },
+  { function() return ("Min under: %d%%"):format(ns.settings.minDiscount * 100 + 0.5) end, "/ssn discount <percent>", col = 4, row = 1 },
+  { function() return ("Markup: %d%%"):format(ns.settings.markup * 100 + 0.5) end, "/ssn markup <percent> (Auctionator Selling tab)", col = 4, row = 2 },
+  { function()
+      local r = ns.settings.minSaleRate
+      return "Sale rate: " .. (r > 0 and ("%d%%"):format(r * 100 + 0.5) or "off")
+    end, "/ssn salerate <percent> (0 = off): how often listings of the item sell (TSM)", col = 5, row = 1 },
+  { function()
+      local n = ns.settings.minSoldPerDay
+      return "Min sold: " .. (n > 0 and (n .. "/day") or "off")
+    end, "/ssn minsold <per day> (0 = off): sold per day region-wide (TSM)", col = 5, row = 2 },
 }
 
 local function CreateMainFrame()
@@ -286,13 +299,30 @@ local function CreateMainFrame()
   -- Setting boxes along the top, right of the character portrait (which overlaps the
   -- panel's top-left corner). The window title says "Suffix Sniper" while our tab is open.
   frame.settingBoxes = {}
-  local prev
+  local colTop = {}
   for i, def in ipairs(SETTING_BOXES) do
-    local box = MakeTab(frame, 19)
+    local box = MakeTab(frame, def.span and 2 * BOX_HEIGHT + 2 or BOX_HEIGHT)
     box.text:ClearAllPoints()
     box.text:SetPoint("CENTER")
     box.text:SetFontObject("GameFontHighlightSmall")
-    if prev then box:SetPoint("LEFT", prev, "RIGHT", 4, 0) else box:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -8) end
+    if def.row == 1 then
+      local left = colTop[def.col - 1]
+      if left then
+        box:SetPoint("TOPLEFT", left, "TOPRIGHT", 4, 0)
+      else
+        box:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, BOX_TOP)
+      end
+      colTop[def.col] = box
+    else
+      box:SetPoint("TOPLEFT", colTop[def.col], "BOTTOMLEFT", 0, -2)
+    end
+    -- A bottom edge to match the header's top edge, so each box reads as a button.
+    local edge = box:CreateTexture(nil, "OVERLAY")
+    edge:SetColorTexture(0.55, 0.45, 0.26, 0.9)
+    edge:SetHeight(1)
+    edge:SetPoint("BOTTOMLEFT", 2, 1)
+    edge:SetPoint("BOTTOMRIGHT", -2, 1)
+    box.col = def.col
     box.getText = def[1]
     box:SetScript("OnClick", nil)
     box:SetScript("OnEnter", function(self)
@@ -310,9 +340,9 @@ local function CreateMainFrame()
   local x = 0
   for i, col in ipairs(COLUMNS) do
     local h = MakeTab(frame, 19)
-    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, -36)
+    h:SetPoint("TOPLEFT", frame, "TOPLEFT", 10 + x, HEADER_TOP)
     if col.fill then
-      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10 - SCROLLBAR_SPACE, -36)
+      h:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -10 - SCROLLBAR_SPACE, HEADER_TOP)
     else
       h:SetWidth(col.width)
     end
@@ -963,10 +993,13 @@ end
 
 function UI.Refresh()
   if not frame or not frame:IsShown() then return end
+  -- Boxes in a column share the widest one's width.
+  local colWidth = {}
   for _, box in ipairs(frame.settingBoxes) do
     box.text:SetText(box.getText())
-    box:SetWidth(box.text:GetStringWidth() + 18)
+    colWidth[box.col] = math.max(colWidth[box.col] or 0, box.text:GetStringWidth() + 18)
   end
+  for _, box in ipairs(frame.settingBoxes) do box:SetWidth(colWidth[box.col]) end
   -- Sort arrow on the sorted column only (name/price/note sort by Under %).
   local shownKey = sortKey
   if shownKey == "name" or shownKey == "source" or shownKey == "note" then shownKey = "discount" end
