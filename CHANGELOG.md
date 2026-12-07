@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.9
+
+- **Competing listings count.** A deal's resale price is now the lower of its value and just under the cheapest other listing of the same item + suffix (`/ssn undercut`, default 1s), and profit is worked out from that. Replicate scans see every listing; for summary scans, **Find** loads them and rechecks the deal, warning before you buy if the others make it unprofitable
+- The deal list's Value column is now **Resell at**; the Note column shows how many others are listed and from what price
+- **Price advice on item tooltips** for suffixed greens anywhere (bags, links, the AH): suggested listing price, value and its source, the lowest listed price and how many (from the last scan or Find), and what you paid if you bought it with Suffix Sniper, with the profit at that price (`/ssn tooltip` turns it off)
+
 ## v0.1.8
 
 - **Suffix premiums learned across all items**: from Auctionator's per-suffix history, how much each suffix sells for compared with the item's typical suffix, by item-level band (`/ssn premiums` lists them)

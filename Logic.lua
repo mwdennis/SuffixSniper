@@ -253,6 +253,30 @@ function Logic.PassesSellThrough(saleRate, soldPerDay, s)
   return true
 end
 
+--- What you can realistically resell for: the value, but no more than just under the
+--- cheapest competing listing of the same item + suffix (undercut by `undercut` copper).
+function Logic.ResalePrice(value, lowestCompetitor, undercut)
+  if not value then return nil end
+  if lowestCompetitor and lowestCompetitor > 0 then
+    return math.max(0, math.min(value, lowestCompetitor - (undercut or 0)))
+  end
+  return value
+end
+
+--- Sorted unit prices of a variant's listings, and for listing i the cheapest of the others.
+function Logic.LowestOther(sortedPrices, ownPrice)
+  -- The listing itself is one of the entries at its own price; skip one copy of it.
+  local skipped = false
+  for _, p in ipairs(sortedPrices) do
+    if not skipped and p == ownPrice then
+      skipped = true
+    else
+      return p
+    end
+  end
+  return nil
+end
+
 --- "12.5" / "12g" / "12g50s" / "50s" -> copper
 function Logic.ParseGold(text)
   if type(text) ~= "string" then return nil end

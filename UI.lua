@@ -11,7 +11,7 @@ local DISPLAY_MODE = { "SuffixSniperFrame" }
 local COLUMNS = {
   { key = "name",     title = "Item",   width = 250, justify = "LEFT" },
   { key = "buyout",   title = "Buyout", width = 95,  justify = "RIGHT" },
-  { key = "value",    title = "Value",  width = 95,  justify = "RIGHT" },
+  { key = "resale",   title = "Resell at", width = 95, justify = "RIGHT" },
   { key = "profit",   title = "Profit", width = 95,  justify = "RIGHT" },
   { key = "discount", title = "Under",  width = 55,  justify = "RIGHT" },
   { key = "source",   title = "Price",  width = 80,  justify = "LEFT" },
@@ -47,6 +47,10 @@ local function NoteFor(d)
   if d.pricedAsBase then parts[#parts + 1] = "|cff40ff40base price|r" end
   if d.premiumWhy == "auto" then parts[#parts + 1] = "auto-premium" end
   if (d.count or 1) > 1 then parts[#parts + 1] = "x" .. d.count end
+  if (d.others or 0) > 0 then
+    parts[#parts + 1] = d.competitorPrice and ("%d others from %s"):format(d.others, ns.Money(d.competitorPrice))
+      or (d.others .. " others listed")
+  end
   return table.concat(parts, ", ")
 end
 
@@ -60,6 +64,9 @@ local function ShowRowTooltip(row)
   local s = d.sources or {}
   local function Line(left, right) GameTooltip:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1) end
   Line("Value used (" .. (SOURCE_LABEL[d.source] or d.source or "?") .. ")", ns.Money(d.value))
+  Line("Cheapest other listing", d.competitorPrice and ns.Money(d.competitorPrice)
+    or ((d.others or 0) > 0 and (d.others .. " others, prices known after Find") or "none"))
+  Line("Resell at (just under the cheapest other)", ns.Money(d.resale or d.value))
   Line("Your sales of this suffix", s.sales and (ns.Money(s.sales) .. " (" .. s.salesCount .. " sales)")
     or ((s.salesCount or 0) > 0 and (s.salesCount .. " sale(s), not enough yet") or "-"))
   Line("Own scans (this suffix)", s.history and (ns.Money(s.history) .. " (" .. s.historyDays .. " days)") or "-")
@@ -787,7 +794,7 @@ function UI.Refresh()
     if d then
       row.cells[1]:SetText(d.display or d.link)
       row.cells[2]:SetText(ns.Money(d.buyout))
-      row.cells[3]:SetText(ns.Money(d.value))
+      row.cells[3]:SetText(ns.Money(d.resale or d.value))
       row.cells[4]:SetText(ns.Money(d.profit))
       row.cells[5]:SetText(("%d%%"):format(d.discount * 100))
       row.cells[6]:SetText(SOURCE_LABEL[d.source] or d.source or "")

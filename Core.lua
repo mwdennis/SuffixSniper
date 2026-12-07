@@ -20,6 +20,8 @@ local DEFAULTS = {
   minSoldPerDay = 0.5,        -- skip items selling fewer per day than this, region-wide (TSM)
   depositPct = 0.15,          -- estimated deposit per listing, as a share of the vendor price
   minSales = 3,               -- own sales of an item + suffix before they set its value
+  undercut = 100,             -- list this far under the cheapest competing listing (copper)
+  tooltip = true,             -- add Suffix Sniper's price advice to item tooltips
   autoPremiumRatio = 1.5,     -- suffix counts as premium if it sells for 1.5x the item's other suffixes
   premiumOnly = true,         -- only show premium suffixes
   qualities = { [2] = true }, -- 2 = uncommon (green), 3 = rare (blue)
@@ -47,6 +49,7 @@ end
 function ns.Money(copper)
   if not copper then return "-" end
   copper = math.floor(copper + 0.5)
+  if copper < 0 then return "-" .. ns.Money(-copper) end
   if GetMoneyString then return GetMoneyString(copper, true) end
   return string.format("%dg %ds %dc", copper / 10000, (copper / 100) % 100, copper % 100)
 end
@@ -77,6 +80,7 @@ ns.On("ADDON_LOADED", function(name)
   CopyDefaults(DEFAULTS, SuffixSniperDB.settings)
   SuffixSniperDB.history = SuffixSniperDB.history or {}
   SuffixSniperDB.purchases = SuffixSniperDB.purchases or {}
+  SuffixSniperDB.market = SuffixSniperDB.market or {}
   ns.db = SuffixSniperDB
   ns.settings = SuffixSniperDB.settings
   -- v0.1.8: "history" was the old default and "tsm" is now "model".
@@ -101,6 +105,7 @@ local function ShowHelp()
     "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (now " .. s.blendDays .. ")",
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn deposit <% of vendor price>|r (now " .. Pct(s.depositPct) .. ") - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
+    "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. ")",
     "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips)",
     "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
   }) do ns.Print(l) end
@@ -154,10 +159,11 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     ShowHelp()
   elseif cmd == "help" then
     ShowHelp()
-  elseif cmd == "minprofit" or cmd == "maxbuy" then
+  elseif cmd == "minprofit" or cmd == "maxbuy" or cmd == "undercut" then
     local copper = Logic.ParseGold(rest)
-    if not copper then return ns.Print("Give an amount, e.g. 12g or 12.5") end
-    if cmd == "minprofit" then s.minProfit = copper else s.maxBuyout = copper end
+    if not copper then return ns.Print("Give an amount, e.g. 12g, 12.5 or 50s") end
+    local key = ({ minprofit = "minProfit", maxbuy = "maxBuyout", undercut = "undercut" })[cmd]
+    s[key] = copper
     ns.Print(cmd, "set to", ns.Money(copper))
   elseif cmd == "discount" or cmd == "ahcut" or cmd == "salerate" or cmd == "deposit" then
     local frac = PercentArg(rest, cmd == "deposit" and 500 or 99)
@@ -203,6 +209,9 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
   elseif cmd == "premiums" then
     ShowPremiums(rest)
     return
+  elseif cmd == "tooltip" then
+    s.tooltip = not s.tooltip
+    ns.Print(s.tooltip and "Item tooltips show Suffix Sniper's price advice" or "Item tooltip advice turned off")
   elseif cmd == "all" then
     s.premiumOnly = not s.premiumOnly
     ns.Print(s.premiumOnly and "Showing premium suffixes only" or "Showing all suffixes")

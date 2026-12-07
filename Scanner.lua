@@ -112,6 +112,31 @@ local function AddListing(batch, itemID, fullName, quality, buyout, count, extra
   list[#list + 1] = e
 end
 
+--- Remember what's listed for each item + suffix (cheapest price, how many, when), for the
+--- tooltip's listing advice. Returns the variant's unit prices, sorted.
+function Scanner.RecordMarket(entries)
+  local prices = {}
+  for i, e in ipairs(entries) do prices[i] = e.buyout / e.count end
+  table.sort(prices)
+  local e = entries[1]
+  if e and e.name and ns.db then
+    ns.db.market[e.name] = {
+      lowest = math.floor(prices[1]),
+      count = e.available or #prices,
+      time = GetServerTime(),
+    }
+  end
+  return prices
+end
+
+--- Market prices older than two days are dropped.
+local function PruneMarket()
+  local cutoff = GetServerTime() - 2 * 86400
+  for name, m in pairs(ns.db.market) do
+    if m.time < cutoff then ns.db.market[name] = nil end
+  end
+end
+
 local function DisplayName(e)
   if e.link then return e.link end
   return ("|c%s[%s]|r"):format(QUALITY_COLOR[e.quality] or "ffffffff", e.name)
@@ -140,6 +165,7 @@ local function Evaluate(batch, record, label)
   end
 
   pcall(ns.Pricing.EnsurePremiums)
+  pcall(PruneMarket)
   stats.slow = 0
   local deals = {}
   for itemID, suffixes in pairs(groups) do
@@ -150,6 +176,7 @@ local function Evaluate(batch, record, label)
     local sells = Logic.PassesSellThrough(saleRate, soldPerDay, s)
     local relistCost = Logic.RelistCost(ns.Pricing.Deposit(itemID), saleRate)
     for suffix, entries in pairs(suffixes) do
+      local prices = Scanner.RecordMarket(entries)
       local value, source, sources = ns.Pricing.Value(itemID, suffix, entries[1].name)
       local premium, why = Logic.IsPremium(suffix, s.premiumSuffixes, value, base, s.autoPremiumRatio)
       if not premium and sources.premium and sources.premium >= s.autoPremiumRatio then
@@ -159,8 +186,16 @@ local function Evaluate(batch, record, label)
         stats.slow = stats.slow + #entries
       elseif value and (premium or not s.premiumOnly) then
         for _, e in ipairs(entries) do
-          local r = Logic.EvaluateListing(e.buyout, e.count, value, base, s, relistCost)
+          -- Resell just under the cheapest other listing, if that's below the value.
+          local unit = e.buyout / e.count
+          local competitor = Logic.LowestOther(prices, unit)
+          local resale = Logic.ResalePrice(value, competitor, s.undercut)
+          local r = Logic.EvaluateListing(e.buyout, e.count, resale, base, s, relistCost)
           if r then
+            r.resale = resale
+            r.competitorPrice = competitor
+            -- Others listed: counted in replicate scans; summary scans only know the total.
+            r.others = e.available and (e.available - 1) or (#prices - 1)
             r.saleRate = saleRate
             r.soldPerDay = soldPerDay
             r.relistCost = relistCost
