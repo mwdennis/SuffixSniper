@@ -52,6 +52,7 @@ Hover a row to see every price source, what the item's other suffixes sell for, 
 | `/ssn duration 2` | Hours you usually list for (2, 8 or 24); sets the deposit used for relisting costs |
 | `/ssn premiums [suffix]` | Learned suffix premiums |
 | `/ssn sales` | Recent sales from your mail |
+| `/ssn autoprice` | Let Auctionator's Selling tab use the "list at" price (on by default) |
 | `/ssn days 5` | Days of own history needed before it's trusted |
 | `/ssn premium add of the Skyborne` | Add a suffix to the premium list |
 | `/ssn all` | Also show non-premium suffixes |
