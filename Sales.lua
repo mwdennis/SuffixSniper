@@ -81,6 +81,7 @@ local function ReadInbox()
         table.insert(sales, sale)
         Index()[itemName] = Index()[itemName] or {}
         table.insert(Index()[itemName], sale)
+        if ns.Ledger then ns.Ledger.OnSale(sale) end
         added = added + 1
       end
     end

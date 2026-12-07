@@ -293,6 +293,63 @@ local function MakeSortArrow(header)
 end
 
 -- The settings shown in boxes along the top, and the command that changes each.
+-- Boxes along the bottom, beside your gold: what's happened to Suffix Sniper buys.
+local function Signed(amount)
+  return amount < 0 and ("|cffff4040-" .. ns.Money(-amount) .. "|r") or ("|cff40ff40" .. ns.Money(amount) .. "|r")
+end
+local function OwnedLines(tt, title, owned, empty)
+  tt:SetText(title, 1, 1, 1)
+  if owned.count == 0 then return tt:AddLine(empty, 0.7, 0.7, 0.7, true) end
+  for i, a in ipairs(owned.items) do
+    if i > 15 then
+      tt:AddLine(("... and %d more"):format(owned.count - 15), 0.7, 0.7, 0.7)
+      break
+    end
+    tt:AddDoubleLine(a.link or a.name, ns.Money(a.amount), 1, 1, 1, 1, 1, 1)
+  end
+end
+local FOOTER_BOXES = {
+  { text = function()
+      local listed = ns.Ledger.Owned()
+      return ("Listed: %d for %s"):format(listed.count, ns.Money(listed.total))
+    end,
+    tooltip = function(tt)
+      local listed, _, time = ns.Ledger.Owned()
+      OwnedLines(tt, "Your Suffix Sniper buys on the AH", listed, "None listed.")
+      tt:AddLine(time and ("As of %s; refreshed when the AH opens and after you post."):format(date("%H:%M", time))
+        or "Updates when the AH opens and after you post.", 0.7, 0.7, 0.7, true)
+    end },
+  { text = function()
+      local _, pending = ns.Ledger.Owned()
+      return ("Pending: %d for %s"):format(pending.count, ns.Money(pending.total))
+    end,
+    tooltip = function(tt)
+      local _, pending = ns.Ledger.Owned()
+      OwnedLines(tt, "Sold, gold on its way", pending, "Nothing waiting.")
+      tt:AddLine("After the AH cut. The gold reaches your mailbox about an hour after the sale.", 0.7, 0.7, 0.7, true)
+    end },
+  { text = function()
+      local st = ns.Ledger.Stats()
+      return "Profit: " .. (st and Signed(st.all.profit) or "-")
+    end,
+    tooltip = function(tt)
+      local st = ns.Ledger.Stats()
+      tt:SetText("Suffix Sniper profit", 1, 1, 1)
+      if not st then return end
+      tt:AddDoubleLine("Today", Signed(st.today.profit), 1, 1, 1)
+      tt:AddDoubleLine("Last 7 days", Signed(st.week.profit), 1, 1, 1)
+      tt:AddDoubleLine(("All time (%d sold)"):format(st.all.sold), Signed(st.all.profit), 1, 1, 1)
+      tt:AddLine(" ")
+      tt:AddDoubleLine("Sales", ns.Money(st.all.gross), 1, 0.82, 0, 1, 1, 1)
+      tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
+      tt:AddDoubleLine("Bought for", ns.Money(-st.all.cost), 1, 0.82, 0, 1, 1, 1)
+      tt:AddDoubleLine("Deposits lost", ns.Money(-st.all.lost), 1, 0.82, 0, 1, 1, 1)
+      tt:AddLine(" ")
+      tt:AddDoubleLine(("Still holding (%d)"):format(st.heldCount), "cost " .. ns.Money(st.heldCost), 1, 0.82, 0, 1, 1, 1)
+      tt:AddLine("Sales count once you open your mailbox. Deposits are tracked from this version on.", 0.7, 0.7, 0.7, true)
+    end },
+}
+
 -- Setting boxes at the top, in columns of up to two (col, row); span = both rows.
 local function OnOff(on) return on and "|cff40ff40on|r" or "|cffff4040off|r" end
 local SETTING_BOXES = {
@@ -461,7 +518,34 @@ local function CreateMainFrame()
   frame.empty:SetWidth(500)
   frame.empty:SetText("No deals yet.\nRun a full scan here or with Auctionator; results show up automatically.\nType /ssn help for settings.")
 
-  frame:SetScript("OnShow", UI.Refresh)
+  -- Listed / pending / profit for Suffix Sniper buys, beside the AH's gold display.
+  frame.footer = {}
+  local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
+  local prevBox
+  for i, def in ipairs(FOOTER_BOXES) do
+    local box = MakeBox(frame, 20)
+    if prevBox then
+      box:SetPoint("LEFT", prevBox, "RIGHT", 4, 0)
+    elseif money then
+      box:SetPoint("LEFT", money, "RIGHT", 6, 0)
+    else
+      box:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+    end
+    box.getText = def.text
+    box:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      def.tooltip(GameTooltip)
+      GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    frame.footer[i] = box
+    prevBox = box
+  end
+
+  frame:SetScript("OnShow", function()
+    if ns.Ledger then ns.Ledger.Query() end
+    UI.Refresh()
+  end)
   -- Tick once a second while open, for the scan cooldown countdown.
   local sinceTick = 0
   frame:SetScript("OnUpdate", function(_, elapsed)
@@ -1040,6 +1124,10 @@ function UI.Refresh()
     colWidth[box.col] = math.max(colWidth[box.col] or 0, box.text:GetStringWidth() + 18)
   end
   for _, box in ipairs(frame.settingBoxes) do box:SetWidth(colWidth[box.col]) end
+  for _, box in ipairs(frame.footer) do
+    box.text:SetText(box.getText())
+    box:SetWidth(box.text:GetStringWidth() + 18)
+  end
   -- Sort arrow on the sorted column only (name/price/note sort by Under %).
   local shownKey = sortKey
   if shownKey == "name" or shownKey == "source" or shownKey == "note" then shownKey = "discount" end

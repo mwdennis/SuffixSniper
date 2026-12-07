@@ -341,6 +341,63 @@ function Logic.BuyPlan(prices, value, basePrice, s, relistCost, maxQty, owned)
   return best
 end
 
+--- Profit from flips: each sale matched to the earliest earlier purchase of the same item +
+--- suffix (sales of things you didn't buy with Suffix Sniper don't count). purchases:
+--- { name, price, time }; sales: { name, price, cut, time }; lost: deposits forfeited on
+--- expired or cancelled listings, { deposit, time }. since: list of start times. Returns
+--- totals per start time { profit, sold, gross, cut, cost, lost } and what's still held
+--- (bought, not sold): holdingCount, holdingCost.
+function Logic.LedgerStats(purchases, sales, lost, since)
+  local open = {}
+  for _, p in ipairs(purchases) do
+    if p.name then
+      open[p.name] = open[p.name] or {}
+      table.insert(open[p.name], p)
+    end
+  end
+  for _, list in pairs(open) do table.sort(list, function(a, b) return (a.time or 0) < (b.time or 0) end) end
+  local ordered = {}
+  for i, sale in ipairs(sales) do ordered[i] = sale end
+  table.sort(ordered, function(a, b) return (a.time or 0) < (b.time or 0) end)
+
+  local totals = {}
+  for i, start in ipairs(since) do totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0 } end
+  for _, sale in ipairs(ordered) do
+    local list = open[sale.name]
+    if list then
+      for i, p in ipairs(list) do
+        if (p.time or 0) <= (sale.time or 0) then
+          table.remove(list, i)
+          for _, t in ipairs(totals) do
+            if (sale.time or 0) >= t.since then
+              t.sold = t.sold + 1
+              t.gross = t.gross + (sale.price or 0)
+              t.cut = t.cut + (sale.cut or 0)
+              t.cost = t.cost + (p.price or 0)
+            end
+          end
+          break
+        end
+      end
+    end
+  end
+  for _, l in ipairs(lost or {}) do
+    for _, t in ipairs(totals) do
+      if (l.time or 0) >= t.since then t.lost = t.lost + (l.deposit or 0) end
+    end
+  end
+  for _, t in ipairs(totals) do t.profit = t.gross - t.cut - t.cost - t.lost end
+
+  local holdingCount, holdingCost = 0, 0
+  for _, list in pairs(open) do
+    for _, p in ipairs(list) do
+      holdingCount = holdingCount + 1
+      holdingCost = holdingCost + (p.price or 0)
+    end
+  end
+  return totals, holdingCount, holdingCost
+end
+
 function Logic.ResalePrice(value, lowestCompetitor, undercut)
   if not value then return nil end
   if lowestCompetitor and lowestCompetitor > 0 then
