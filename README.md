@@ -53,6 +53,7 @@ Hover a row to see every price source, what the item's other suffixes sell for, 
 | `/ssn premiums [suffix]` | Learned suffix premiums |
 | `/ssn sales` | Recent sales from your mail |
 | `/ssn autoprice` | Let Auctionator's Selling tab use the "list at" price (on by default) |
+| `/ssn markup 25` | Selling tab: when nobody's listed cheaper, go up to this % above value towards the recent asking price |
 | `/ssn days 5` | Days of own history needed before it's trusted |
 | `/ssn premium add of the Skyborne` | Add a suffix to the premium list |
 | `/ssn all` | Also show non-premium suffixes |

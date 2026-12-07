@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.14
+
+- Auctionator's Selling tab: when nobody is listed at or below the value (or nobody at all), the price is the suffix's recent asking price (Auctionator's history), up to 25% above the value and still 1s under the cheapest other listing. `/ssn markup <%>` sets the cap (0 = always the value). The chat line says which rule set the price. The tooltip's "list at" is unchanged (the plain value, or 1s under a cheaper listing)
+
 ## v0.1.13
 
 - **Auctionator's Selling tab uses the "list at" price** for suffixed greens: after Auctionator searches the item's current listings, Suffix Sniper sets the price to the item's value, capped just under the cheapest *other* listing of the same suffix (yours don't count), and says so in chat. Items without a value keep Auctionator's price. `/ssn autoprice` turns it off
