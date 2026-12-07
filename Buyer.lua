@@ -160,6 +160,27 @@ function Buyer.Debug()
   ns.Print(("Buy lookup: state %s, item %s, requests sent %d, throttle waits %d, timeouts %d, replies %d, results %d%s"):format(
     Buyer.state, tostring(d.name), d.sent or 0, d.throttleWaits or 0, d.timeouts or 0, d.events or 0, d.results or 0,
     d.firstName and (", first result named " .. d.firstName) or ""))
+  if d.buyEvents then
+    ns.Print("While buying:", #d.buyEvents > 0 and table.concat(d.buyEvents, "; ") or "no auction house events or messages at all")
+  end
+end
+
+-- Buying. A purchase only counts once your gold actually drops by the price (or the game
+-- confirms that exact auction); a reply on screen that isn't from us proves nothing. Every
+-- auction-house event, error and system message seen while buying is kept for /ssn debug.
+local BUY_TIMEOUT = 8
+
+local function Note(what)
+  if not Buyer.buyStarted or GetTime() - Buyer.buyStarted > 15 then return end
+  local list = Buyer.debug.buyEvents
+  if list and #list < 20 then list[#list + 1] = what end
+end
+
+-- Shows why buying failed, but keeps watching your gold until the timeout in case the
+-- message was about something else and the purchase went through after all.
+local function Fail(message)
+  if Buyer.state ~= "buying" then return end
+  SetState("ready", message)
 end
 
 --- Must be called from a button click (hardware event).
@@ -173,19 +194,27 @@ function Buyer.Buy()
   if GetMoney() < r.buyoutAmount then
     return SetState("ready", "Not enough gold.")
   end
-  Buyer.pending = { deal = Buyer.deal, result = r }
+  Buyer.pending = { deal = Buyer.deal, result = r, moneyBefore = GetMoney() }
+  Buyer.buyStarted = GetTime()
+  Buyer.debug.buyEvents = {}
   SetState("buying", "Buying...")
-  C_AuctionHouse.PlaceBid(r.auctionID, r.buyoutAmount)
-  -- If the client sends no confirmation event, don't stay stuck on "Buying...".
-  C_Timer.After(5, function()
+  local ok, err = pcall(C_AuctionHouse.PlaceBid, r.auctionID, r.buyoutAmount)
+  if not ok then
+    Note("PlaceBid error: " .. tostring(err))
+    return Fail("The game wouldn't place the purchase: " .. tostring(err))
+  end
+  local pending = Buyer.pending
+  C_Timer.After(BUY_TIMEOUT, function()
+    if Buyer.pending ~= pending then return end -- already settled
+    if pending.moneyBefore - GetMoney() >= pending.result.buyoutAmount then return Buyer.OnBought() end
+    Buyer.pending = nil
     if Buyer.state == "buying" then
-      Buyer.pending = nil
-      SetState("idle", "Purchase sent - check your mailbox.")
+      SetState("ready", "The purchase didn't go through - no gold was taken. Click Find to check the auction again.")
     end
   end)
 end
 
-local function OnBought()
+function Buyer.OnBought()
   local p = Buyer.pending
   if not p then return end
   Buyer.pending = nil
@@ -199,23 +228,54 @@ local function OnBought()
   while #ns.db.purchases > 500 do table.remove(ns.db.purchases, 1) end
   RemoveDeal(p.deal)
   Buyer.deal, Buyer.result = nil, nil
-  SetState("idle", "Bought " .. (p.result.itemLink or "item") .. " for " .. ns.Money(p.result.buyoutAmount))
+  SetState("idle", "Bought " .. (p.result.itemLink or p.deal.display or "item") .. " for "
+    .. ns.Money(p.result.buyoutAmount) .. " - it will arrive in your mailbox.")
 end
 
-ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auctionID)
-  if Buyer.pending and Buyer.pending.result.auctionID == auctionID then OnBought() end
-end)
-
-ns.On("AUCTION_HOUSE_SHOW_NOTIFICATION", function()
-  if Buyer.state == "buying" then OnBought() end
-end)
-
-ns.On("AUCTION_HOUSE_SHOW_ERROR", function()
-  if Buyer.state == "buying" then
-    Buyer.pending = nil
-    SetState("idle", "The auction house refused the purchase (sold already, or not enough gold).")
+ns.On("PLAYER_MONEY", function()
+  local p = Buyer.pending
+  if p and p.moneyBefore - GetMoney() >= p.result.buyoutAmount then
+    Note("gold taken")
+    Buyer.OnBought()
   end
 end)
+
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auctionID)
+  Note("purchase completed " .. tostring(auctionID))
+  if Buyer.pending and Buyer.pending.result.auctionID == auctionID then Buyer.OnBought() end
+end)
+
+ns.On("AUCTION_HOUSE_SHOW_NOTIFICATION", function(notification)
+  Note("notification " .. tostring(notification))
+end)
+
+ns.On("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", function(notification, text)
+  Note("notification " .. tostring(notification) .. " " .. tostring(text))
+end)
+
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(errorCode)
+  Note("AH error " .. tostring(errorCode))
+  Fail("The auction house refused the purchase (error " .. tostring(errorCode) .. ") - it may have sold already.")
+end)
+
+ns.On("UI_ERROR_MESSAGE", function(_, message)
+  Note("error: " .. tostring(message))
+  Fail("The game said: " .. tostring(message))
+end)
+
+ns.On("CHAT_MSG_SYSTEM", function(message)
+  Note("system: " .. tostring(message))
+end)
+
+-- The game blocks some actions for addons; if buying is one, say so.
+local function OnBlocked(addon, func)
+  Note("blocked " .. tostring(addon) .. " " .. tostring(func))
+  if addon == ns.name then
+    Fail("The game blocked Suffix Sniper from buying (" .. tostring(func) .. ").")
+  end
+end
+ns.On("ADDON_ACTION_BLOCKED", OnBlocked)
+ns.On("ADDON_ACTION_FORBIDDEN", OnBlocked)
 
 ns.On("AUCTION_HOUSE_CLOSED", function()
   CancelTimer()
