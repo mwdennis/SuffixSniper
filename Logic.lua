@@ -248,6 +248,16 @@ function Logic.LevelBand(itemLevel)
   return floor(itemLevel / 10) * 10
 end
 
+--- WoW Forever faction auction house deposit: a share of the vendor price by listing
+--- duration (2h 5%, 8h 20%, 24h 60%), at least 1 copper.
+Logic.DEPOSIT_RATES = { [2] = 0.05, [8] = 0.20, [24] = 0.60 }
+
+function Logic.Deposit(vendorPrice, hours)
+  local rate = Logic.DEPOSIT_RATES[hours]
+  if not rate or not vendorPrice or vendorPrice <= 0 then return 0 end
+  return math.max(1, floor(vendorPrice * rate))
+end
+
 --- Expected extra deposits before an item sells: with a sale rate of 25% it takes about
 --- 4 listings, i.e. 3 that expire. Rates under 5% are treated as 5%.
 function Logic.RelistCost(deposit, saleRate)

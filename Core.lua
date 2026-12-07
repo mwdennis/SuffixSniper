@@ -18,7 +18,7 @@ local DEFAULTS = {
   minPremiumSamples = 5,      -- items needed to learn a suffix's premium
   minSaleRate = 0.20,         -- skip items whose listings sell less often than this (TSM)
   minSoldPerDay = 0.5,        -- skip items selling fewer per day than this, region-wide (TSM)
-  depositPct = 0.15,          -- estimated deposit per listing, as a share of the vendor price
+  listHours = 2,              -- your usual listing duration (2, 8 or 24 h), for deposits
   minSales = 3,               -- own sales of an item + suffix before they set its value
   undercut = 100,             -- list this far under the cheapest competing listing (copper)
   tooltip = true,             -- add Suffix Sniper's price advice to item tooltips
@@ -96,6 +96,11 @@ ns.On("ADDON_LOADED", function(name)
     if st.blendDays == 7 then st.blendDays = 0 end
     st.version = 3
   end
+  -- v0.1.10: real deposit rates by duration replace the flat estimate.
+  if st.version < 4 then
+    st.depositPct = nil
+    st.version = 4
+  end
 end)
 
 -- Slash commands -----------------------------------------------------------
@@ -108,7 +113,7 @@ local function ShowHelp()
     "/ssn - open the Suffix Sniper tab (at the auction house)",
     "Deals: |cffffffff/ssn minprofit <gold>|r (now " .. ns.Money(s.minProfit) .. "), |cffffffff/ssn discount <%>|r (now " .. Pct(s.minDiscount) .. "), |cffffffff/ssn maxbuy <gold>|r (now " .. (s.maxBuyout > 0 and ns.Money(s.maxBuyout) or "none") .. "), |cffffffff/ssn ahcut <%>|r (now " .. Pct(s.ahCut) .. ")",
     "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (0 = always average history with the TSM model, now " .. s.blendDays .. ")",
-    "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn deposit <% of vendor price>|r (now " .. Pct(s.depositPct) .. ") - 0 turns a check off",
+    "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. ")",
     "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips)",
@@ -170,10 +175,15 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     local key = ({ minprofit = "minProfit", maxbuy = "maxBuyout", undercut = "undercut" })[cmd]
     s[key] = copper
     ns.Print(cmd, "set to", ns.Money(copper))
-  elseif cmd == "discount" or cmd == "ahcut" or cmd == "salerate" or cmd == "deposit" then
-    local frac = PercentArg(rest, cmd == "deposit" and 500 or 99)
+  elseif cmd == "duration" then
+    local hours = tonumber(rest)
+    if hours ~= 2 and hours ~= 8 and hours ~= 24 then return ns.Print("Give 2, 8 or 24 (hours)") end
+    s.listHours = hours
+    ns.Print(("Listing duration set to %dh: deposit is %d%% of the vendor price"):format(hours, Logic.DEPOSIT_RATES[hours] * 100))
+  elseif cmd == "discount" or cmd == "ahcut" or cmd == "salerate" then
+    local frac = PercentArg(rest, 99)
     if not frac then return ns.Print("Give a percent, e.g. /ssn " .. cmd .. " 20") end
-    local key = ({ discount = "minDiscount", ahcut = "ahCut", salerate = "minSaleRate", deposit = "depositPct" })[cmd]
+    local key = ({ discount = "minDiscount", ahcut = "ahCut", salerate = "minSaleRate" })[cmd]
     s[key] = frac
     ns.Print(cmd, "set to", Pct(frac))
   elseif cmd == "minsold" then
