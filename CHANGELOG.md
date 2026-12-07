@@ -2,7 +2,7 @@
 
 ## v0.1.10
 
-- Relisting costs use WoW Forever's faction auction house deposits: 5% (2h), 20% (8h) or 60% (24h) of the vendor price, at least 1 copper. `/ssn duration` (2, 8 or 24) sets your usual listing duration (default 2h) and replaces `/ssn deposit`
+- Relisting costs use WoW Forever's faction auction house deposits: 5% (2h), 20% (8h) or 60% (24h) of the vendor price, at least 1 copper. `/ssn duration` (2, 8 or 24) sets your usual listing duration (default 8h) and replaces `/ssn deposit`
 - Analyze no longer shows listings you've bought, or that Find found gone: they're taken out of the saved scan. For summary scans, the next-cheapest listing Find saw takes the bought one's place, so Analyze judges what's actually left
 
 ## v0.1.9
