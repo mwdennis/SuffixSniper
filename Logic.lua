@@ -320,6 +320,12 @@ function Logic.ListingPrice(value, lowestOther, undercut, recentAsk, markup)
     return math.max(0, lowestOther - undercut), "undercut"
   end
   local price, reason = value, "value"
+  -- Live listings above the value count as asking prices too, so the markup still
+  -- applies when there's no recent history for this suffix.
+  if lowestOther and lowestOther > 0 then
+    local live = lowestOther - undercut
+    if not recentAsk or live > recentAsk then recentAsk = live end
+  end
   if recentAsk and recentAsk > value then
     local cap = floor(value * (1 + (markup or 0)))
     if recentAsk > cap then
