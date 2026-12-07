@@ -20,6 +20,15 @@ local COLUMNS = {
 
 local SOURCE_LABEL = { history = "own scans", tsm = "TSM", auctionator = "Auctionator" }
 
+-- Summary-mode results have no item link; show the item from its item key instead.
+local function SetDealTooltip(d)
+  if d.link then return GameTooltip:SetHyperlink(d.link) end
+  local k = d.itemKey
+  if k and GameTooltip.SetItemKey and pcall(GameTooltip.SetItemKey, GameTooltip, k.itemID, k.itemLevel, k.itemSuffix) then return end
+  GameTooltip:SetItemByID(d.itemID)
+  GameTooltip:AddLine(d.name, 1, 1, 1)
+end
+
 local frame, tab, rows, buttons
 local offset, selected = 0, nil
 local sortKey, sortDesc = "profit", true
@@ -45,13 +54,13 @@ local function ShowRowTooltip(row)
   local d = row.deal
   if not d then return end
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-  GameTooltip:SetHyperlink(d.link)
+  SetDealTooltip(d)
   GameTooltip:AddLine(" ")
   GameTooltip:AddLine("Suffix Sniper", 0.2, 1, 0.6)
   local s = d.sources or {}
   GameTooltip:AddDoubleLine("Own scans (this suffix)", ns.Money(s.history), 1, 1, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine("TSM " .. ns.settings.tsmSource, ns.Money(s.tsm), 1, 1, 1, 1, 1, 1)
-  GameTooltip:AddDoubleLine("Auctionator", ns.Money(s.auctionator), 1, 1, 1, 1, 1, 1)
+  GameTooltip:AddDoubleLine("Auctionator history (this suffix)", ns.Money(s.auctionator), 1, 1, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine("Other suffixes of this item", ns.Money(d.base), 1, 1, 1, 1, 1, 1)
   GameTooltip:AddDoubleLine("Seller", d.owner or "?", 1, 1, 1, 1, 1, 1)
   GameTooltip:Show()
@@ -158,7 +167,7 @@ local function CreateMainFrame()
   buttons = {}
   buttons.scan = CreateButton(frame, "Full Scan", 100, function() ns.Scanner.FullScan() end)
   buttons.scan:SetPoint("BOTTOMLEFT", 10, 8)
-  buttons.analyze = CreateButton(frame, "Analyze", 90, function() ns.Scanner.Analyze(false) end)
+  buttons.analyze = CreateButton(frame, "Analyze", 90, function() ns.Scanner.Analyze() end)
   buttons.analyze:SetPoint("LEFT", buttons.scan, "RIGHT", 6, 0)
   buttons.buy = CreateButton(frame, "Buy", 160, function() ns.Buyer.Buy() end)
   buttons.buy:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -733,6 +742,8 @@ function UI.Debug()
     "| cooldown left", S.Clock(S.CooldownLeft()),
     "| auctions held by the game now", C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or "?",
     "| waiting:", S.waitingSince and (math.floor(GetTime() - S.waitingSince) .. "s") or "no")
+  ns.Print("Scan source:", S.ModeLabel(), "| listening to Auctionator:", S.auctionatorHooked and "yes" or ("no " .. (S.auctionatorError or "")),
+    "| Auctionator scan running:", S.auctionatorScan or "no")
 end
 
 function UI.Open()
@@ -762,7 +773,7 @@ function UI.Refresh()
     local d = deals[i + offset]
     row.deal = d
     if d then
-      row.cells[1]:SetText(d.link)
+      row.cells[1]:SetText(d.display or d.link)
       row.cells[2]:SetText(ns.Money(d.buyout))
       row.cells[3]:SetText(ns.Money(d.value))
       row.cells[4]:SetText(ns.Money(d.profit))
@@ -785,7 +796,7 @@ function UI.Refresh()
   buttons.buy:SetText(ready and ("Buy " .. ns.Money(B.result.buyoutAmount)) or "Buy")
   local S = ns.Scanner
   local cooldown = S.CooldownLeft()
-  local busy = S.waitingSince ~= nil or S.analysing
+  local busy = S.waitingSince ~= nil or S.analysing or S.auctionatorScan ~= nil
   buttons.scan:SetEnabled(S.CanFullScan() and cooldown == 0 and not busy)
   buttons.scan:SetText(cooldown > 0 and not busy and ("Full Scan (" .. S.Clock(cooldown) .. ")") or "Full Scan")
   buttons.analyze:SetEnabled(not busy)

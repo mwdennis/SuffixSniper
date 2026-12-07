@@ -2,9 +2,14 @@
 
 ## v0.1.7
 
-- Notices when Auctionator starts a full scan (including its automatic one) and shows the same waiting/progress status as our own scans; the results are analysed automatically
-- A scan is only analysed once: the follow-up "data loading" events the game fires afterwards no longer restart the analysis or reset the cooldown
-- When the auction house opens with earlier full-scan data still loaded, the status says so and Analyze can check it straight away
+- Uses Auctionator's scans directly, in either of its modes: when an Auctionator full scan finishes, Suffix Sniper is handed the results. Replicate mode gives every auction; summary mode gives the cheapest auction of each item + suffix (the one worth sniping)
+- New price source: Auctionator's per-suffix price history (the median daily price over recent days, not counting today), so deals can be found from the first scan instead of after 3 days of our own history. Default order: own history, then Auctionator's history, then TSM
+- When there's no own history, "other suffixes" price comes from Auctionator's plain item history
+- The Full Scan button starts Auctionator's scan in whichever mode Auctionator is set to; in summary mode there is no 15-minute limit, so no countdown
+- The status shows Auctionator's scan starting, its progress, and the result; Analyze re-checks the last scan with the current settings
+- Find works for summary-mode results, using the exact item + suffix key from the scan
+- A scan is only analysed once (the game's repeated "data loading" events no longer restart it)
+- `/ssn debug` shows the scan source and whether Suffix Sniper is listening to Auctionator
 
 ## v0.1.6
 

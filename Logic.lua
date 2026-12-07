@@ -134,7 +134,8 @@ end
 
 --- Pick the value to trust from the available sources.
 --- sources: { history = n|nil, tsm = n|nil, auctionator = n|nil }
---- mode "history" (default): own per-suffix history, then TSM, then Auctionator.
+--- mode "history" (default): own per-suffix history, then Auctionator's per-suffix
+--- history, then TSM (which may not tell Forever's suffixes apart).
 --- mode "tsm": TSM, then history, then Auctionator.
 --- mode "conservative": the lowest of all available sources.
 function Logic.ChooseValue(sources, mode)
@@ -147,7 +148,7 @@ function Logic.ChooseValue(sources, mode)
     return best, label
   end
   local order = (mode == "tsm") and { "tsm", "history", "auctionator" }
-    or { "history", "tsm", "auctionator" }
+    or { "history", "auctionator", "tsm" }
   for _, key in ipairs(order) do
     local v = sources[key]
     if v and v > 0 then return v, key end
