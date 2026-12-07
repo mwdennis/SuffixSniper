@@ -203,6 +203,7 @@ local function Evaluate(batch, record, label)
             r.name = e.name
             r.display = DisplayName(e)
             r.itemKey = e.itemKey
+            r.entry = e -- so a bought or vanished listing can be taken out of the saved scan
             r.itemID = itemID
             r.suffix = suffix
             r.suffixID = e.link and Logic.SuffixIDFromLink(e.link) or 0
@@ -307,6 +308,26 @@ local function AnalyzeReplicateData(record)
       C_AuctionHouse.GetReplicateItemLink(index), me)
   end, function() Evaluate(batch, record, "full scan") end)
   return true
+end
+
+--- A deal's listing was bought, or Find found it gone: take it out of the saved scan so
+--- Analyze doesn't offer it again. remaining: the unit prices of the other listings of the
+--- same item + suffix, if Find loaded them. A summary scan only held the cheapest listing,
+--- so the next-cheapest takes its place.
+function Scanner.ListingGone(deal, remaining)
+  if not lastScan or not deal or not deal.entry then return end
+  local byItem = lastScan.batch.groups[deal.itemID]
+  local list = byItem and byItem[deal.suffix]
+  if not list then return end
+  for i = #list, 1, -1 do
+    if list[i] == deal.entry then table.remove(list, i) end
+  end
+  local e = deal.entry
+  if e.itemKey and #list == 0 and remaining and remaining[1] then
+    list[1] = { buyout = math.floor(remaining[1]), count = 1, name = e.name, quality = e.quality,
+      itemKey = e.itemKey, available = #remaining }
+  end
+  if #list == 0 then byItem[deal.suffix] = nil end
 end
 
 --- Analyze button: re-check the last scan with the current settings.

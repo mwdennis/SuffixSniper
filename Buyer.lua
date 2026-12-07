@@ -115,6 +115,7 @@ function Buyer.CheckCompetition(deal, best, listings)
   local resale = Logic.ResalePrice(deal.value, others[1], s.undercut)
   local r = Logic.EvaluateListing(best.buyoutAmount, 1, resale, deal.base, s, deal.relistCost)
   deal.resale, deal.competitorPrice, deal.others = resale, others[1], #others
+  deal.otherPrices = others
   local found = ("Found at %s."):format(ns.Money(best.buyoutAmount))
   if r then
     deal.profit, deal.discount = r.profit, r.discount
@@ -172,6 +173,7 @@ SendNext = function()
     Buyer.deal = nil
     if gone then
       RemoveDeal(Buyer.debug.deal)
+      ns.Scanner.ListingGone(Buyer.debug.deal)
       return SetState("idle", "That auction is gone or no longer at that price.")
     end
     return SetState("idle", "The auction house didn't answer the lookup. Wait a moment and click Find again.")
@@ -290,6 +292,7 @@ function Buyer.OnBought()
   })
   while #ns.db.purchases > 500 do table.remove(ns.db.purchases, 1) end
   RemoveDeal(p.deal)
+  ns.Scanner.ListingGone(p.deal, p.deal.otherPrices)
   Buyer.deal, Buyer.result = nil, nil
   SetState("idle", "Bought " .. (p.result.itemLink or p.deal.display or "item") .. " for "
     .. ns.Money(p.result.buyoutAmount) .. " - it will arrive in your mailbox.")
