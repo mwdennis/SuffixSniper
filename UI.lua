@@ -299,6 +299,10 @@ local function Signed(amount)
 end
 local function OwnedLines(tt, title, owned, empty)
   tt:SetText(title, 1, 1, 1)
+  if (owned.extra or 0) > 0 then
+    tt:AddLine(("%d more with the same name%s not counted: you don't hold that many unsold Suffix Sniper buys of them."):format(
+      owned.extra, owned.extra == 1 and " is" or " are"), 1, 0.5, 0.25, true)
+  end
   if owned.count == 0 then return tt:AddLine(empty, 0.7, 0.7, 0.7, true) end
   for i, a in ipairs(owned.items) do
     if i > 15 then
@@ -346,6 +350,10 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("Deposits lost", ns.Money(-st.all.lost), 1, 0.82, 0, 1, 1, 1)
       tt:AddLine(" ")
       tt:AddDoubleLine(("Still holding (%d)"):format(st.heldCount), "cost " .. ns.Money(st.heldCost), 1, 0.82, 0, 1, 1, 1)
+      local listed, pending = ns.Ledger.Owned()
+      tt:AddDoubleLine("  listed", listed.count, 0.8, 0.8, 0.8, 1, 1, 1)
+      tt:AddDoubleLine("  sold, gold pending", pending.count, 0.8, 0.8, 0.8, 1, 1, 1)
+      tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count - pending.count), 0.8, 0.8, 0.8, 1, 1, 1)
       tt:AddLine("Sales count once you open your mailbox. Deposits are tracked from this version on.", 0.7, 0.7, 0.7, true)
     end },
 }

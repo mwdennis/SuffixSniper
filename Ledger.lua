@@ -154,17 +154,29 @@ ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() C_Timer.After(1, Ledger.Query)
 ns.On("AUCTION_CANCELED", function() C_Timer.After(1, Ledger.Query) end)
 
 --- Listed and pending: count, total and the items, as of the last look at your auctions.
+--- An item name only counts as many times as you hold unsold Suffix Sniper buys of it;
+--- copies beyond that (looted, bought another way) are counted in .extra instead.
 function Ledger.Owned()
   local owned = ns.db and DB().owned or { listed = {}, pending = {} }
-  local function Sum(list)
-    local total = 0
-    for _, a in ipairs(list) do total = total + (a.amount or 0) end
-    return #list, total
+  local st = Ledger.Stats()
+  local allowed = {}
+  for name, n in pairs(st and st.heldByName or {}) do allowed[name] = n end
+  local function Take(list)
+    local items, total, extra = {}, 0, 0
+    for _, a in ipairs(list or {}) do
+      if (allowed[a.name] or 0) > 0 then
+        allowed[a.name] = allowed[a.name] - 1
+        items[#items + 1] = a
+        total = total + (a.amount or 0)
+      else
+        extra = extra + 1
+      end
+    end
+    return { count = #items, total = total, items = items, extra = extra }
   end
-  local lc, lt = Sum(owned.listed or {})
-  local pc, pt = Sum(owned.pending or {})
-  return { count = lc, total = lt, items = owned.listed or {} },
-    { count = pc, total = pt, items = owned.pending or {} }, owned.time
+  local pending = Take(owned.pending) -- sold ones first: they're surely the ones you bought
+  local listed = Take(owned.listed)
+  return listed, pending, owned.time
 end
 
 -- Profit for today, the last 7 days and all time; recomputed when anything changes.
@@ -182,8 +194,9 @@ function Ledger.Stats()
   local now = GetServerTime()
   local t = date("*t", now)
   local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
-  local totals, heldCount, heldCost = Logic.LedgerStats(list, sales, lost, { midnight, now - 7 * 86400, 0 })
-  cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost }
+  local totals, heldCount, heldCost, heldByName = Logic.LedgerStats(list, sales, lost, { midnight, now - 7 * 86400, 0 })
+  cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
+    heldByName = heldByName }
   cacheKey = key
   return cached
 end

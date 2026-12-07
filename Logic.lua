@@ -346,7 +346,7 @@ end
 --- { name, price, time }; sales: { name, price, cut, time }; lost: deposits forfeited on
 --- expired or cancelled listings, { deposit, time }. since: list of start times. Returns
 --- totals per start time { profit, sold, gross, cut, cost, lost } and what's still held
---- (bought, not sold): holdingCount, holdingCost.
+--- (bought, not sold): holdingCount, holdingCost, and the count per item name.
 function Logic.LedgerStats(purchases, sales, lost, since)
   local open = {}
   for _, p in ipairs(purchases) do
@@ -388,14 +388,15 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   end
   for _, t in ipairs(totals) do t.profit = t.gross - t.cut - t.cost - t.lost end
 
-  local holdingCount, holdingCost = 0, 0
-  for _, list in pairs(open) do
+  local holdingCount, holdingCost, byName = 0, 0, {}
+  for name, list in pairs(open) do
     for _, p in ipairs(list) do
       holdingCount = holdingCount + 1
       holdingCost = holdingCost + (p.price or 0)
     end
+    if #list > 0 then byName[name] = #list end
   end
-  return totals, holdingCount, holdingCost
+  return totals, holdingCount, holdingCost, byName
 end
 
 function Logic.ResalePrice(value, lowestCompetitor, undercut)

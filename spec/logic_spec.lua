@@ -348,7 +348,8 @@ describe("LedgerStats", function()
   }
   local lost = { { deposit = 1910, time = 6 * DAY } }
   it("matches sales to earlier purchases and subtracts cut, cost and lost deposits", function()
-    local totals, held, heldCost = Logic.LedgerStats(purchases, sales, lost, { 0 })
+    local totals, held, heldCost, byName = Logic.LedgerStats(purchases, sales, lost, { 0 })
+    assert.are.same({ ["Orb of Fiery Wrath"] = 1, ["Cloak of the Monkey"] = 1 }, byName)
     local t = totals[1]
     assert.are.equal(1, t.sold)
     assert.are.equal(75676, t.gross)
