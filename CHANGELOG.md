@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.12
+
+More robust values, so one seller's high asking prices can't make a bad buy look like a deal (e.g. Master's Leggings of the Prophet valued at 97g from ~6 days of a single 125-150g listing, while "of the Prophet" typically fetches ~1.3x):
+- Auctionator history uses each day's **lowest** listing price instead of the day's highest cheapest price
+- An item's own suffix premium is **combined with the typical premium across all items**, weighted by how many days of data the item has (`premiumPriorDays`, default 7). Thin data stays near the typical premium; plenty of data keeps the item's own
+- **Guard**: history more than 2.5x the TSM model is distrusted and the model is used instead, shown as "uncertain" (`/ssn guard <ratio>`, 0 = off). Your own sales are never overridden
+
 ## v0.1.11
 
 - Summary scans now check (nearly) everything: right after Auctionator's scan most items' details haven't loaded, and those results were skipped (e.g. 25,190 of 25,315). They're now retried every second for up to 20 seconds before the scan is analysed

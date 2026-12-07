@@ -34,7 +34,7 @@ local function ValueFor(itemID, suffix, name)
 end
 
 local SOURCE = { history = "own scans", auctionator = "Auctionator history", model = "TSM model",
-  blend = "Auctionator/TSM blend", sales = "your sales" }
+  blend = "Auctionator/TSM blend", sales = "your sales", uncertain = "TSM model; history looks unreliable" }
 
 local function AddAdvice(tooltip, link)
   if not ns.db or not ns.settings.tooltip or type(link) ~= "string" then return end

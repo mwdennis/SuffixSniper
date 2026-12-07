@@ -21,6 +21,8 @@ local DEFAULTS = {
   listHours = 8,              -- your usual listing duration (2, 8 or 24 h), for deposits
   minSales = 3,               -- own sales of an item + suffix before they set its value
   undercut = 100,             -- list this far under the cheapest competing listing (copper)
+  guardRatio = 2.5,           -- history above this x the TSM model is distrusted (0 = off)
+  premiumPriorDays = 7,       -- how many days of an item's own data outweigh the typical premium
   tooltip = true,             -- add Suffix Sniper's price advice to item tooltips
   autoPremiumRatio = 1.5,     -- suffix counts as premium if it sells for 1.5x the item's other suffixes
   premiumOnly = true,         -- only show premium suffixes
@@ -112,7 +114,7 @@ local function ShowHelp()
   for _, l in ipairs({
     "/ssn - open the Suffix Sniper tab (at the auction house)",
     "Deals: |cffffffff/ssn minprofit <gold>|r (now " .. ns.Money(s.minProfit) .. "), |cffffffff/ssn discount <%>|r (now " .. Pct(s.minDiscount) .. "), |cffffffff/ssn maxbuy <gold>|r (now " .. (s.maxBuyout > 0 and ns.Money(s.maxBuyout) or "none") .. "), |cffffffff/ssn ahcut <%>|r (now " .. Pct(s.ahCut) .. ")",
-    "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (0 = always average history with the TSM model, now " .. s.blendDays .. ")",
+    "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (0 = always average history with the TSM model, now " .. s.blendDays .. "), |cffffffff/ssn guard <ratio>|r (distrust history above this x the model, now " .. s.guardRatio .. ")",
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. ")",
@@ -186,6 +188,11 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     local key = ({ discount = "minDiscount", ahcut = "ahCut", salerate = "minSaleRate" })[cmd]
     s[key] = frac
     ns.Print(cmd, "set to", Pct(frac))
+  elseif cmd == "guard" then
+    local n = tonumber(rest)
+    if not n or n < 0 then return ns.Print("Give a ratio, e.g. /ssn guard 2.5 (0 = off)") end
+    s.guardRatio = n
+    ns.Print(n > 0 and ("History more than %.1fx the TSM model will be distrusted"):format(n) or "History guard off")
   elseif cmd == "minsold" then
     local n = tonumber(rest)
     if not n or n < 0 then return ns.Print("Give a number per day, e.g. /ssn minsold 0.5 (0 = off)") end

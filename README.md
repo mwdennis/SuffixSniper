@@ -23,6 +23,8 @@ Both are optional; with neither installed it still works off its own scan histor
    - **per-suffix price history**: Suffix Sniper's own scans and Auctionator's history,
    - **the TSM model**: TSM's region sale average for the plain item × the suffix's **premium**. TSM's Forever data has no suffixes, so the premium is learned across all items from Auctionator's history ("of the Monkey sells for ~3× the item's typical suffix at this item level").
 
+   Auctionator history uses each day's lowest listing price, and an item's own suffix premium is combined with the typical premium across all items (more weight to the item the more days of data it has). If history is more than 2.5x the TSM model, it's treated as unreliable and the model is used ("uncertain"; `/ssn guard`).
+
    In the default **blend** mode, per-suffix evidence is used on its own once it covers 7 days; with less, it's averaged with the TSM model; with none, the model is used.
 3. **Skip slow sellers.** TSM's region sale rate and sold-per-day filter out items that mostly expire unsold, and the deposits of the listings expected to expire are subtracted from the profit.
 4. **Flag** a listing when, after the AH cut and those deposits, it makes at least the minimum profit (5g) and is at least 30% under value. Listings priced like the item's ordinary suffixes get a **base price** note.

@@ -18,7 +18,8 @@ local COLUMNS = {
   { key = "note",     title = "Note",   fill = true, justify = "LEFT" }, -- stretches to the panel's edge
 }
 
-local SOURCE_LABEL = { history = "own scans", auctionator = "Auctionator", model = "TSM model", blend = "blend", sales = "your sales" }
+local SOURCE_LABEL = { history = "own scans", auctionator = "Auctionator", model = "TSM model", blend = "blend",
+  sales = "your sales", uncertain = "uncertain" }
 
 -- Summary-mode results have no item link; show the item from its item key instead.
 local function SetDealTooltip(d)
@@ -52,6 +53,10 @@ local function NoteFor(d, long)
   local parts = {}
   if d.pricedAsBase then
     parts[#parts + 1] = long and "|cff40ff40priced like an ordinary suffix|r" or "|cff40ff40base|r"
+  end
+  if d.source == "uncertain" then
+    parts[#parts + 1] = long and "|cffff8040price history looks unreliable (far above the TSM model), using the model|r"
+      or "|cffff8040uncertain|r"
   end
   if (d.count or 1) > 1 then parts[#parts + 1] = "x" .. d.count end
   if (d.others or 0) > 0 then
