@@ -43,12 +43,11 @@ function Pricing.SaleStats(itemID)
   return rate and rate / 10000, perDay and perDay / 1000
 end
 
---- The deposit for one listing, estimated as a share of the vendor price (Forever's exact
---- deposit rules aren't exposed). Used to cost expired listings of slow sellers.
+--- The deposit for one listing at your usual duration (Forever's faction AH rates), used
+--- to cost the listings of slow sellers expected to expire.
 function Pricing.Deposit(itemID)
   local vendor = C_Item.GetItemInfo and select(11, C_Item.GetItemInfo(itemID))
-  if not vendor or vendor <= 0 then return 0 end
-  return math.floor(vendor * ns.settings.depositPct + 0.5)
+  return Logic.Deposit(vendor, ns.settings.listHours)
 end
 
 --[[ Auctionator's price history. On Forever, Auctionator records every scan per item AND

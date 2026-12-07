@@ -47,7 +47,7 @@ Hover a row to see every price source, what the item's other suffixes sell for, 
 | `/ssn mode blend` (or `history`, `model`, `conservative`) | Which price to trust |
 | `/ssn source DBRegionMarketAvg` | TSM price for the plain item (default `DBRegionSaleAvg`) |
 | `/ssn salerate 20` / `/ssn minsold 0.5` | Skip items that sell less often than this (0 = off) |
-| `/ssn deposit 15` | Estimated deposit, % of vendor price, for relisting costs |
+| `/ssn duration 2` | Hours you usually list for (2, 8 or 24); sets the deposit used for relisting costs |
 | `/ssn premiums [suffix]` | Learned suffix premiums |
 | `/ssn sales` | Recent sales from your mail |
 | `/ssn days 5` | Days of own history needed before it's trusted |

@@ -198,6 +198,17 @@ describe("LevelBand", function()
   end)
 end)
 
+describe("Deposit", function()
+  it("uses Forever's rates by duration, at least 1 copper", function()
+    assert.are.equal(454, Logic.Deposit(9085, 2)) -- 90s85c vendor price, 2h: 4s54c (seen in game)
+    assert.are.equal(1817, Logic.Deposit(9085, 8))
+    assert.are.equal(5451, Logic.Deposit(9085, 24))
+    assert.are.equal(1, Logic.Deposit(5, 2))
+    assert.are.equal(0, Logic.Deposit(nil, 2))
+    assert.are.equal(0, Logic.Deposit(9085, 12))
+  end)
+end)
+
 describe("RelistCost", function()
   it("charges the expected expired listings' deposits", function()
     assert.are.equal(300, Logic.RelistCost(100, 0.25)) -- 4 listings, 3 expire
