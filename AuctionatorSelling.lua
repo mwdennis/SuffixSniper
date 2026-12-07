@@ -1,5 +1,6 @@
--- Sets the price on Auctionator's Selling tab to Suffix Sniper's "list at" price for
--- suffixed greens. Auctionator picks its price right after it searches the item's current
+-- Sets the price on Auctionator's Selling tab for suffixed greens: the "list at" price,
+-- or when nobody is listed at or below the value (or nobody at all), the suffix's recent
+-- asking price up to the markup (see Logic.ListingPrice). Auctionator picks its price right after it searches the item's current
 -- listings (SaleItemFrame:ProcessItemResults); we run straight after that, use the same
 -- search results to find the cheapest *other* listing of this exact suffix (not yours),
 -- and replace the price. Anything without a value keeps Auctionator's price.
@@ -43,9 +44,23 @@ local function Apply(saleItem, itemKey)
     ns.db.market[name] = { lowest = lowest, count = count, time = GetServerTime() }
   end
 
-  saleItem:UpdateSalesPrice(advice.resale)
-  ns.Print(("Set the price to %s (value %s%s)."):format(ns.Money(advice.resale), ns.Money(advice.value),
-    lowest and (", cheapest other " .. ns.Money(lowest)) or ", no others listed"))
+  -- Recent asking price for this suffix: Auctionator's history (daily lows), else own scans.
+  local src = advice.sources or {}
+  local recent = src.auctionator or src.history
+  local markup = ns.settings.markup
+  local price, reason = Logic.ListingPrice(advice.value, lowest, ns.settings.undercut, recent, markup)
+  if not price or price <= 0 then return end
+  saleItem:UpdateSalesPrice(price)
+
+  local why = {
+    undercut = "1s under the cheapest other",
+    value = "the value",
+    recent = "recent asking price " .. ns.Money(recent),
+    ["markup cap"] = ("recent asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
+  }
+  if ns.settings.undercut ~= 100 then why.undercut = ns.Money(ns.settings.undercut) .. " under the cheapest other" end
+  ns.Print(("Set the price to %s: %s (value %s, %s)."):format(ns.Money(price), why[reason] or reason,
+    ns.Money(advice.value), lowest and ("cheapest other " .. ns.Money(lowest)) or "no others listed"))
 end
 
 local function FindSaleItem()

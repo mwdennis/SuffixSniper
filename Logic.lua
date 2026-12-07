@@ -307,6 +307,33 @@ function Logic.ResalePrice(value, lowestCompetitor, undercut)
   return value
 end
 
+--- The price to post at on Auctionator's Selling tab.
+---  - Someone is listed at or below the value: undercut them (like ResalePrice).
+---  - Otherwise (all others above the value, or none listed): the suffix's recent asking
+---    price if it's above the value, but at most `markup` above the value (0.25 = +25%)
+---    and still `undercut` under the cheapest other listing.
+--- Returns price, reason: "undercut" | "value" | "recent" | "markup cap" (the cap applied).
+function Logic.ListingPrice(value, lowestOther, undercut, recentAsk, markup)
+  if not value or value <= 0 then return nil end
+  undercut = undercut or 0
+  if lowestOther and lowestOther > 0 and lowestOther - undercut <= value then
+    return math.max(0, lowestOther - undercut), "undercut"
+  end
+  local price, reason = value, "value"
+  if recentAsk and recentAsk > value then
+    local cap = floor(value * (1 + (markup or 0)))
+    if recentAsk > cap then
+      price, reason = cap, "markup cap"
+    else
+      price, reason = recentAsk, "recent"
+    end
+  end
+  if lowestOther and lowestOther > 0 and price > lowestOther - undercut then
+    price, reason = lowestOther - undercut, "undercut"
+  end
+  return math.max(price, value), reason
+end
+
 --- Sorted unit prices of a variant's listings, and for listing i the cheapest of the others.
 function Logic.LowestOther(sortedPrices, ownPrice)
   -- The listing itself is one of the entries at its own price; skip one copy of it.
