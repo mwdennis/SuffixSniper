@@ -84,6 +84,10 @@ local function NoteFor(d, long)
       or "|cffff8040uncertain|r"
   end
   if (d.count or 1) > 1 then parts[#parts + 1] = "x" .. d.count end
+  if (d.setCount or 1) > 1 then
+    parts[#parts + 1] = (long and "|cff40c0ffbuy the %d cheapest for %s, then list all at %s (profit is for all %d)|r"
+      or "|cff40c0ffbuy %d for %s|r"):format(d.setCount, ns.Money(d.setCost), ns.Money(d.resale), d.setCount)
+  end
   if (d.others or 0) > 0 then
     if d.competitorPrice then
       parts[#parts + 1] = (long and "%d other%s listed from %s" or "%d%s from %s"):format(
@@ -1084,7 +1088,16 @@ function UI.Refresh()
   buttons.find:SetEnabled(selected ~= nil and B.state ~= "searching" and B.state ~= "buying")
   local ready = B.state == "ready" and B.result and B.deal == selected
   buttons.buy:SetEnabled(ready and true or false)
-  buttons.buy:SetText(ready and ("Buy " .. ns.Money(B.result.buyoutAmount)) or "Buy")
+  local label = "Buy"
+  if ready then
+    local d = B.deal
+    if d.plan and (d.setCount or 1) > 1 then
+      label = ("Buy %d/%d %s"):format((d.owned or 0) + 1, d.setCount, ns.Money(B.result.buyoutAmount))
+    else
+      label = "Buy " .. ns.Money(B.result.buyoutAmount)
+    end
+  end
+  buttons.buy:SetText(label)
   local S = ns.Scanner
   local cooldown = S.CooldownLeft()
   local busy = S.waitingSince ~= nil or S.analysing or S.auctionatorScan ~= nil

@@ -215,41 +215,70 @@ local function Evaluate(batch, record, label)
       if value and (premium or not s.premiumOnly) and not sells then
         stats.slow = stats.slow + #entries
       elseif value and (premium or not s.premiumOnly) then
+        local function AddDeal(e, r)
+          r.saleRate = saleRate
+          r.soldPerDay = soldPerDay
+          r.relistCost = relistCost
+          r.link = e.link
+          r.name = e.name
+          r.display = DisplayName(e)
+          r.itemKey = e.itemKey
+          r.entry = e -- so a bought or vanished listing can be taken out of the saved scan
+          r.soldCount, r.lastSale = ns.Sales.SoldBefore(e.name)
+          if not e.link then r.previewLink = Scanner.PreviewLink(itemID, suffix, e.name) end
+          r.itemID = itemID
+          r.suffix = suffix
+          r.suffixID = e.link and Logic.SuffixIDFromLink(e.link) or 0
+          r.buyout = e.buyout
+          r.count = e.count
+          r.available = e.available
+          r.owner = e.owner
+          r.value = value
+          r.source = source
+          r.sources = sources
+          r.base = base
+          r.premium = premium
+          r.premiumWhy = why
+          deals[#deals + 1] = r
+        end
+
+        -- Every listing known (replicate scans, single items): plan which of the cheapest
+        -- to buy, since buying several can leave nothing cheap to undercut.
+        local allSingles = true
         for _, e in ipairs(entries) do
-          -- Resell just under the cheapest other listing, if that's below the value.
-          local unit = e.buyout / e.count
-          local competitor = Logic.LowestOther(prices, unit)
-          local resale = Logic.ResalePrice(value, competitor, s.undercut)
-          local r = Logic.EvaluateListing(e.buyout, e.count, resale, base, s, relistCost)
-          if r then
-            r.resale = resale
-            r.competitorPrice = competitor
-            -- Others listed: counted in replicate scans; summary scans only know the total.
-            r.others = e.available and (e.available - 1) or (#prices - 1)
-            r.saleRate = saleRate
-            r.soldPerDay = soldPerDay
-            r.relistCost = relistCost
-            r.link = e.link
-            r.name = e.name
-            r.display = DisplayName(e)
-            r.itemKey = e.itemKey
-            r.entry = e -- so a bought or vanished listing can be taken out of the saved scan
-            r.soldCount, r.lastSale = ns.Sales.SoldBefore(e.name)
-            if not e.link then r.previewLink = Scanner.PreviewLink(itemID, suffix, e.name) end
-            r.itemID = itemID
-            r.suffix = suffix
-            r.suffixID = e.link and Logic.SuffixIDFromLink(e.link) or 0
-            r.buyout = e.buyout
-            r.count = e.count
-            r.available = e.available
-            r.owner = e.owner
-            r.value = value
-            r.source = source
-            r.sources = sources
-            r.base = base
-            r.premium = premium
-            r.premiumWhy = why
-            deals[#deals + 1] = r
+          if e.count ~= 1 or e.itemKey or e.available then allSingles = false break end
+        end
+        if allSingles then
+          table.sort(entries, function(x, y) return x.buyout < y.buyout end)
+          local plan = Logic.BuyPlan(prices, value, base, s, relistCost, s.maxQty)
+          if plan then
+            local e = entries[1]
+            AddDeal(e, {
+              unit = e.buyout,
+              profit = plan.total,
+              discount = plan.discount,
+              pricedAsBase = plan.pricedAsBase,
+              resale = plan.resale,
+              competitorPrice = prices[plan.count + 1],
+              others = #prices - plan.count,
+              setCount = plan.count,
+              setCost = plan.cost,
+            })
+          end
+        else
+          for _, e in ipairs(entries) do
+            -- Resell just under the cheapest other listing, if that's below the value.
+            local unit = e.buyout / e.count
+            local competitor = Logic.LowestOther(prices, unit)
+            local resale = Logic.ResalePrice(value, competitor, s.undercut)
+            local r = Logic.EvaluateListing(e.buyout, e.count, resale, base, s, relistCost)
+            if r then
+              r.resale = resale
+              r.competitorPrice = competitor
+              -- Others listed: counted in replicate scans; summary scans only know the total.
+              r.others = e.available and (e.available - 1) or (#prices - 1)
+              AddDeal(e, r)
+            end
           end
         end
       end
@@ -385,6 +414,18 @@ function Scanner.ListingGone(deal, remaining)
     if list[i] == deal.entry then table.remove(list, i) end
   end
   local e = deal.entry
+  -- Replicate scans: keep only what the fresh lookup still found (others bought or gone).
+  if not e.itemKey and remaining then
+    local left = {}
+    for _, price in ipairs(remaining) do
+      local k = math.floor(price)
+      left[k] = (left[k] or 0) + 1
+    end
+    for i = #list, 1, -1 do
+      local k = math.floor(list[i].buyout / list[i].count)
+      if (left[k] or 0) > 0 then left[k] = left[k] - 1 else table.remove(list, i) end
+    end
+  end
   if e.itemKey and #list == 0 and remaining and remaining[1] then
     list[1] = { buyout = math.floor(remaining[1]), count = 1, name = e.name, quality = e.quality,
       itemKey = e.itemKey, available = #remaining }
