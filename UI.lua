@@ -803,10 +803,12 @@ end
 function UI.Refresh()
   if not frame or not frame:IsShown() then return end
   local P = ns.Pricing
-  frame.sources:SetText(("TSM: %s   Auctionator: %s   Price mode: %s   Min profit: %s   Min under: %d%%"):format(
+  local st = ns.settings
+  frame.sources:SetText(("TSM: %s   Auctionator: %s   Price mode: %s   Min profit: %s   Max buy: %s   Min under: %d%%   Markup: %d%%"):format(
     P.HasTSM() and "|cff40ff40on|r" or "|cffff4040off|r",
     P.HasAuctionator() and "|cff40ff40on|r" or "|cffff4040off|r",
-    ns.settings.priceMode, ns.Money(ns.settings.minProfit), ns.settings.minDiscount * 100))
+    st.priceMode, ns.Money(st.minProfit), st.maxBuyout > 0 and ns.Money(st.maxBuyout) or "none",
+    st.minDiscount * 100 + 0.5, st.markup * 100 + 0.5))
 
   local deals = ns.deals
   if selected then
