@@ -11,19 +11,23 @@ local Logic = ns.Logic
 
 local hooked = false
 
---- Cheapest listing of this item + suffix in the search results that isn't yours.
+--- Cheapest listing of this item + suffix in the search results that isn't yours, and
+--- your own cheapest.
 local function LowestOther(itemKey, name)
-  local lowest
+  local lowest, own
   local n = C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
   for i = 1, n do
     local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
-    if r and not r.containsOwnerItem and r.buyoutAmount and r.buyoutAmount > 0
-        and Logic.NameFromLink(r.itemLink) == name then
+    if r and r.buyoutAmount and r.buyoutAmount > 0 and Logic.NameFromLink(r.itemLink) == name then
       local unit = r.buyoutAmount / math.max(r.quantity or 1, 1)
-      if not lowest or unit < lowest then lowest = unit end
+      if r.containsOwnerItem then
+        if not own or unit < own then own = unit end
+      elseif not lowest or unit < lowest then
+        lowest = unit
+      end
     end
   end
-  return lowest and math.floor(lowest), n
+  return lowest and math.floor(lowest), n, own and math.floor(own)
 end
 
 local function Apply(saleItem, itemKey)
@@ -31,7 +35,7 @@ local function Apply(saleItem, itemKey)
   local info = saleItem.itemInfo
   if not info or not info.itemLink or info.isCommodity then return end
   local name = Logic.NameFromLink(info.itemLink)
-  local lowest, results = LowestOther(itemKey, name)
+  local lowest, results, own = LowestOther(itemKey, name)
   local advice = ns.Advice(info.itemLink, results > 0 and (lowest or false) or nil)
   if not advice or not advice.resale or advice.resale <= 0 then return end
 
@@ -56,11 +60,14 @@ local function Apply(saleItem, itemKey)
     recent = lowest - ns.settings.undercut
   end
   if not price or price <= 0 then return end
+  -- Never above your own cheapest listing of it: match it (no point undercutting yourself).
+  if own and price > own then price, reason = own, "own" end
   saleItem:UpdateSalesPrice(price)
 
   local why = {
     undercut = "1s under the cheapest other",
     value = "the value",
+    own = "matching your own listing",
     recent = "asking price " .. ns.Money(recent),
     ["markup cap"] = ("asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
   }
