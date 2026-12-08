@@ -165,6 +165,14 @@ local function UpdateOwned()
       local price = info.buyoutAmount or info.bidAmount or 0
       if info.status == sold then
         table.insert(pending, { name = name, link = info.itemLink, amount = math.floor(price * cut) })
+        -- Record the sale now, rather than relying on reading its mail later.
+        local db = DB()
+        db.soldSeen = db.soldSeen or {}
+        if info.auctionID and not db.soldSeen[info.auctionID] then
+          db.soldSeen[info.auctionID] = GetServerTime()
+          local sale = ns.Sales.AddDirect(name, price, "ah", price - math.floor(price * cut))
+          Ledger.OnSale(sale)
+        end
       else
         table.insert(listed, { name = name, link = info.itemLink, amount = price, timeLeft = info.timeLeftSeconds })
       end
@@ -172,6 +180,9 @@ local function UpdateOwned()
   end
   local db = DB()
   db.owned = { listed = listed, pending = pending, time = GetServerTime() }
+  for id, seen in pairs(db.soldSeen or {}) do
+    if GetServerTime() - seen > 45 * 86400 then db.soldSeen[id] = nil end
+  end
 end
 
 ns.On("OWNED_AUCTIONS_UPDATED", UpdateOwned)

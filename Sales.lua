@@ -60,47 +60,80 @@ local function SaleKey(name, price, buyer, bucket)
   return table.concat({ name, price, buyer or "", bucket }, "|")
 end
 
-local function ReadInbox()
-  if not ns.db or not GetInboxNumItems then return end
-  local sales, keys = DB()
-  local now = GetServerTime()
-  local added = 0
-  for i = 1, GetInboxNumItems() do
-    local invoiceType, itemName, buyer, bid, _, _, consignment, _, _, count = GetInboxInvoiceInfo(i)
-    if invoiceType == "seller" and itemName and bid and bid > 0 then
-      local daysLeft = select(7, GetInboxHeaderInfo(i)) or 30
-      local soldAt = now - math.max(0, 30 - daysLeft) * 86400
-      local bucket = math.floor(soldAt / 21600)
-      local known = keys[SaleKey(itemName, bid, buyer, bucket)]
-        or keys[SaleKey(itemName, bid, buyer, bucket - 1)]
-        or keys[SaleKey(itemName, bid, buyer, bucket + 1)]
-      if not known then
-        keys[SaleKey(itemName, bid, buyer, bucket)] = now
-        local sale = { time = math.floor(soldAt), name = itemName, price = bid,
-          cut = consignment or 0, count = (count and count > 0) and count or 1 }
-        table.insert(sales, sale)
-        Index()[itemName] = Index()[itemName] or {}
-        table.insert(Index()[itemName], sale)
-        if ns.Ledger then ns.Ledger.OnSale(sale) end
-        added = added + 1
-      end
+-- A sale already recorded from your auction list (Ledger) is the same one as this mail's:
+-- same item and price, within a few days. Marks it so it isn't matched twice.
+local function ClaimAuctionSale(name, price, soldAt)
+  for _, sale in ipairs(Index()[name] or {}) do
+    if sale.via == "ah" and not sale.mailed and sale.price == price and math.abs(sale.time - soldAt) < 3 * 86400 then
+      sale.mailed = true
+      return true
     end
   end
+  return false
+end
+
+--- Reads one mail; records it if it's an "Auction successful" mail not seen before.
+local function ReadOne(i)
+  local invoiceType, itemName, buyer, bid, _, _, consignment, _, _, count = GetInboxInvoiceInfo(i)
+  if invoiceType ~= "seller" or not itemName or not bid or bid <= 0 then return 0 end
+  local sales, keys = DB()
+  local now = GetServerTime()
+  local daysLeft = select(7, GetInboxHeaderInfo(i)) or 30
+  local soldAt = now - math.max(0, 30 - daysLeft) * 86400
+  local bucket = math.floor(soldAt / 21600)
+  if keys[SaleKey(itemName, bid, buyer, bucket)] or keys[SaleKey(itemName, bid, buyer, bucket - 1)]
+      or keys[SaleKey(itemName, bid, buyer, bucket + 1)] then
+    return 0
+  end
+  keys[SaleKey(itemName, bid, buyer, bucket)] = now
+  if ClaimAuctionSale(itemName, bid, soldAt) then return 0 end
+  local sale = { time = math.floor(soldAt), name = itemName, price = bid,
+    cut = consignment or 0, count = (count and count > 0) and count or 1 }
+  table.insert(sales, sale)
+  Index()[itemName] = Index()[itemName] or {}
+  table.insert(Index()[itemName], sale)
+  if ns.Ledger then ns.Ledger.OnSale(sale) end
+  return 1
+end
+
+local function Trim()
+  local sales, keys = DB()
+  local now = GetServerTime()
+  while #sales > MAX_SALES do table.remove(sales, 1) end
+  byName = nil -- rebuild after trimming
+  for key, seen in pairs(keys) do
+    if now - seen > 45 * 86400 then keys[key] = nil end
+  end
+end
+
+local function ReadInbox()
+  if not ns.db or not GetInboxNumItems then return end
+  local added = 0
+  for i = 1, GetInboxNumItems() do added = added + ReadOne(i) end
   if added > 0 then
-    while #sales > MAX_SALES do table.remove(sales, 1) end
-    byName = nil -- rebuild after trimming
-    for key, seen in pairs(keys) do
-      if now - seen > 45 * 86400 then keys[key] = nil end
-    end
+    Trim()
     ns.Print(("Recorded %d new sale%s from your mail."):format(added, added == 1 and "" or "s"))
   end
 end
 
+-- Mail addons (TSM, Postal...) can empty a mail before the inbox updates again, so each
+-- mail is also read the moment something takes from it or deletes it.
+local function ReadBeforeTaken(index)
+  if not ns.db or type(index) ~= "number" then return end
+  if ReadOne(index) > 0 then
+    Trim()
+    ns.Print("Recorded a sale from your mail.")
+  end
+end
+for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem", "TakeInboxItem", "DeleteInboxItem" }) do
+  if _G[fn] then hooksecurefunc(fn, ReadBeforeTaken) end
+end
+
 --- Records a sale that didn't come through the AH (a trade, or one you enter by hand).
-function Sales.AddDirect(name, price, how)
+function Sales.AddDirect(name, price, how, cut)
   if not ns.db or not name or not price or price <= 0 then return end
   local sales = DB()
-  local sale = { time = GetServerTime(), name = name, price = math.floor(price), cut = 0, count = 1, via = how }
+  local sale = { time = GetServerTime(), name = name, price = math.floor(price), cut = cut or 0, count = 1, via = how }
   table.insert(sales, sale)
   Index()[name] = Index()[name] or {}
   table.insert(Index()[name], sale)
@@ -109,14 +142,7 @@ function Sales.AddDirect(name, price, how)
   return sale
 end
 
-local pending
-ns.On("MAIL_INBOX_UPDATE", function()
-  if pending then pending:Cancel() end
-  pending = C_Timer.NewTimer(1, function()
-    pending = nil
-    ReadInbox()
-  end)
-end)
+ns.On("MAIL_INBOX_UPDATE", ReadInbox)
 
 function Sales.PrintRecent(n)
   local sales = DB()
