@@ -348,7 +348,8 @@ end
 --- marked pending (sold, gold not delivered) is matched to its purchase, so it isn't
 --- held any more, but isn't in the totals until its gold arrives. Returns
 --- totals per start time { profit, sold, gross, cut, cost, lost } and what's still held
---- (bought, not sold): holdingCount, holdingCost, and the count per item name.
+--- (bought, not sold): holdingCount, holdingCost, the count per item name, and per item
+--- name what the next one to sell cost (the earliest unsold purchase).
 function Logic.LedgerStats(purchases, sales, lost, since)
   local open = {}
   for _, p in ipairs(purchases) do
@@ -390,15 +391,34 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   end
   for _, t in ipairs(totals) do t.profit = t.gross - t.cut - t.cost - t.lost end
 
-  local holdingCount, holdingCost, byName = 0, 0, {}
+  local holdingCount, holdingCost, byName, nextCost = 0, 0, {}, {}
   for name, list in pairs(open) do
     for _, p in ipairs(list) do
       holdingCount = holdingCount + 1
       holdingCost = holdingCost + (p.price or 0)
     end
-    if #list > 0 then byName[name] = #list end
+    if #list > 0 then
+      byName[name] = #list
+      nextCost[name] = list[1].price
+    end
   end
-  return totals, holdingCount, holdingCost, byName
+  return totals, holdingCount, holdingCost, byName, nextCost
+end
+
+--- Lowest price that gets back what you paid after the AH cut.
+function Logic.BreakEven(cost, ahCut)
+  if not cost or cost <= 0 then return nil end
+  return math.ceil(cost / (1 - (ahCut or 0.05)))
+end
+
+--- The cheapest other listing worth undercutting: the first (prices sorted, cheapest first)
+--- that leaves at least the floor after the undercut. Returns it (or nil) and how many
+--- cheaper ones were skipped.
+function Logic.UndercutTarget(prices, undercut, minPrice)
+  for i, price in ipairs(prices) do
+    if not minPrice or price - (undercut or 0) >= minPrice then return price, i - 1 end
+  end
+  return nil, #prices
 end
 
 function Logic.ResalePrice(value, lowestCompetitor, undercut)

@@ -375,6 +375,19 @@ describe("LedgerStats", function()
   end)
 end)
 
+describe("break-even floor", function()
+  it("is what you paid grossed up for the AH cut", function()
+    assert.are.equal(25908, Logic.BreakEven(24612, 0.05)) -- 2g 46s 12c -> 2g 59s 8c
+    assert.is_nil(Logic.BreakEven(nil, 0.05))
+  end)
+  it("skips listings that would mean selling at a loss", function()
+    local others = { 21000, 25000, 31000, 40000 }
+    assert.are.same({ 31000, 2 }, { Logic.UndercutTarget(others, 100, 25908) })
+    assert.are.same({ 21000, 0 }, { Logic.UndercutTarget(others, 100, nil) })
+    assert.are.same({ nil, 4 }, { Logic.UndercutTarget(others, 100, 50000) })
+  end)
+end)
+
 describe("LowestOther", function()
   it("finds the cheapest listing other than this one", function()
     assert.are.equal(140000, Logic.LowestOther({ 120000, 140000, 140000 }, 120000))

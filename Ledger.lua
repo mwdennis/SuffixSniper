@@ -222,6 +222,13 @@ function Ledger.Owned()
   return listed, pending, owned.time
 end
 
+--- What you paid for the next one of this item to sell (your earliest unsold Suffix
+--- Sniper buy of it), or nil if you hold none.
+function Ledger.CostOf(name)
+  local st = Ledger.Stats()
+  return st and st.nextCost[name]
+end
+
 --- Prints every item name where your unsold Suffix Sniper buys and your listed auctions
 --- (from the last look) disagree.
 function Ledger.PrintMismatches()
@@ -276,9 +283,10 @@ function Ledger.Stats()
   end
   local t = date("*t", now)
   local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
-  local totals, heldCount, heldCost, heldByName = Logic.LedgerStats(list, counted, lost, { midnight, now - 7 * 86400, 0 })
+  local totals, heldCount, heldCost, heldByName, nextCost =
+    Logic.LedgerStats(list, counted, lost, { midnight, now - 7 * 86400, 0 })
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
-    heldByName = heldByName }
+    heldByName = heldByName, nextCost = nextCost }
   cacheKey = key
   return cached
 end
