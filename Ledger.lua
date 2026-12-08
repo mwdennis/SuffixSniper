@@ -1,0 +1,273 @@
+-- Tracks what happens to the items you bought with Suffix Sniper after you buy them:
+-- listed (your auctions up now), pending (sold, gold not in your mailbox yet), the
+-- deposits paid when you post them and lost when they expire or you cancel, and the
+-- profit from the ones that sold.
+local _, ns = ...
+local Logic = ns.Logic
+local Ledger = {}
+ns.Ledger = Ledger
+
+local DURATION_HOURS = { 2, 8, 24 } -- the AH's short, medium and long durations
+
+local function DB()
+  local db = ns.db
+  db.posts = db.posts or {}            -- item name -> deposits paid, oldest first
+  db.lostDeposits = db.lostDeposits or {} -- { name, deposit, time }
+  db.mailSeen = db.mailSeen or {}      -- expired / cancelled mails already counted
+  db.owned = db.owned or { listed = {}, pending = {} }
+  return db
+end
+
+-- Names of everything bought with Suffix Sniper (rebuilt when a purchase is added).
+local names, namesCount
+function Ledger.IsSniperItem(name)
+  local purchases = ns.db and ns.db.purchases or {}
+  if not names or namesCount ~= #purchases then
+    names, namesCount = {}, #purchases
+    for _, p in ipairs(purchases) do
+      local n = p.name or Logic.NameFromLink(p.link)
+      if n then names[n] = true end
+    end
+  end
+  return name and names[name] or false
+end
+
+-- Deposits: recorded when you post one of these items (from any addon or the AH itself).
+local function OnPost(itemLocation, duration, quantity)
+  if not ns.db then return end
+  local okLink, link = pcall(C_Item.GetItemLink, itemLocation)
+  local name = okLink and Logic.NameFromLink(link)
+  if not name or not Ledger.IsSniperItem(name) then return end
+  local ok, deposit = pcall(C_AuctionHouse.CalculateItemDeposit, itemLocation, duration, quantity or 1)
+  if not ok or not deposit or deposit <= 0 then
+    -- The item may already be on its way to the AH; work it out from the vendor price.
+    local vendor = select(11, GetItemInfo(link))
+    deposit = vendor and Logic.Deposit(vendor, DURATION_HOURS[duration] or ns.settings.listHours) or nil
+  end
+  if not deposit then return end
+  local posts = DB().posts
+  posts[name] = posts[name] or {}
+  table.insert(posts[name], { deposit = deposit, time = GetServerTime() })
+  C_Timer.After(1, Ledger.Query)
+end
+if C_AuctionHouse and C_AuctionHouse.PostItem then
+  hooksecurefunc(C_AuctionHouse, "PostItem", OnPost)
+end
+
+local function PopPost(name)
+  local list = DB().posts[name]
+  if not list or #list == 0 then return nil end
+  local post = table.remove(list, 1)
+  if #list == 0 then DB().posts[name] = nil end
+  return post
+end
+
+--- A sale refunds the deposit of the listing that sold (called by Sales for each new sale).
+function Ledger.OnSale(sale)
+  if sale and sale.name then PopPost(sale.name) end
+end
+
+-- Expired and cancelled listings come back by mail; their deposit is gone.
+local function SubjectPattern(format)
+  if not format then return nil end
+  return "^" .. format:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.+)") .. "$"
+end
+local EXPIRED = SubjectPattern(AUCTION_EXPIRED_MAIL_SUBJECT)
+local CANCELLED = SubjectPattern(AUCTION_REMOVED_MAIL_SUBJECT)
+
+local function ReadReturns()
+  if not ns.db or not GetInboxNumItems then return end
+  local db = DB()
+  local now = GetServerTime()
+  local counts = {}
+  for i = 1, GetInboxNumItems() do
+    local subject, daysLeft = select(4, GetInboxHeaderInfo(i)), select(7, GetInboxHeaderInfo(i))
+    local name = subject and ((EXPIRED and subject:match(EXPIRED)) or (CANCELLED and subject:match(CANCELLED)))
+    if name then
+      name = name:gsub(" %(%d+%)$", "") -- "Item (2)" for stacks
+      if Ledger.IsSniperItem(name) then
+        local returnedAt = now - math.max(0, 30 - (daysLeft or 30)) * 86400
+        local key = name .. "|" .. math.floor(returnedAt / 21600)
+        counts[key] = (counts[key] or 0) + 1
+        if counts[key] > (db.mailSeen[key] and db.mailSeen[key].n or 0) then
+          db.mailSeen[key] = { n = counts[key], time = now }
+          local post = PopPost(name)
+          if post then
+            table.insert(db.lostDeposits, { name = name, deposit = post.deposit, time = math.floor(returnedAt) })
+          end
+        end
+      end
+    end
+  end
+  for key, seen in pairs(db.mailSeen) do
+    if now - (seen.time or 0) > 45 * 86400 then db.mailSeen[key] = nil end
+  end
+  while #db.lostDeposits > 3000 do table.remove(db.lostDeposits, 1) end
+end
+
+-- Trades: a Suffix Sniper buy you hand over for gold counts as sold. The gold is split
+-- evenly over the items you gave.
+local trade
+ns.On("TRADE_SHOW", function() trade = nil end)
+ns.On("TRADE_ACCEPT_UPDATE", function()
+  local given = {}
+  for i = 1, 6 do
+    local link = GetTradePlayerItemLink(i)
+    if link then given[#given + 1] = Logic.NameFromLink(link) or false end
+  end
+  trade = { given = given, money = GetTargetTradeMoney() or 0 }
+end)
+ns.On("UI_INFO_MESSAGE", function(_, message)
+  if message ~= ERR_TRADE_COMPLETE or not trade then return end
+  local t = trade
+  trade = nil
+  if t.money <= 0 or #t.given == 0 then return end
+  local each = t.money / #t.given
+  for _, name in ipairs(t.given) do
+    if name and Ledger.IsSniperItem(name) then
+      ns.Sales.AddDirect(name, each, "trade")
+      ns.Print(("Recorded the trade of %s for %s."):format(name, ns.Money(each)))
+    end
+  end
+end)
+
+local mailTimer
+ns.On("MAIL_INBOX_UPDATE", function()
+  if mailTimer then mailTimer:Cancel() end
+  mailTimer = C_Timer.NewTimer(1.5, function()
+    mailTimer = nil
+    ReadReturns()
+  end)
+end)
+
+-- Your auctions: asked for when the AH opens and after you post; the answer arrives as
+-- OWNED_AUCTIONS_UPDATED.
+local lastQuery = 0
+function Ledger.Query()
+  if not C_AuctionHouse or not C_AuctionHouse.QueryOwnedAuctions then return end
+  if ns.Buyer and (ns.Buyer.state == "searching" or ns.Buyer.state == "buying") then
+    return C_Timer.After(3, Ledger.Query)
+  end
+  if GetTime() - lastQuery < 2 then return end
+  lastQuery = GetTime()
+  pcall(C_AuctionHouse.QueryOwnedAuctions, {})
+end
+
+local function UpdateOwned()
+  if not ns.db or not C_AuctionHouse.GetNumOwnedAuctions then return end
+  local listed, pending = {}, {}
+  local sold = Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold or 1
+  local cut = 1 - (ns.settings.ahCut or 0.05)
+  for i = 1, C_AuctionHouse.GetNumOwnedAuctions() or 0 do
+    local info = C_AuctionHouse.GetOwnedAuctionInfo(i)
+    local name = info and Logic.NameFromLink(info.itemLink)
+    if name and Ledger.IsSniperItem(name) then
+      local price = info.buyoutAmount or info.bidAmount or 0
+      if info.status == sold then
+        table.insert(pending, { name = name, link = info.itemLink, amount = math.floor(price * cut) })
+        -- Record the sale now, rather than relying on reading its mail later.
+        local db = DB()
+        db.soldSeen = db.soldSeen or {}
+        if info.auctionID and not db.soldSeen[info.auctionID] then
+          db.soldSeen[info.auctionID] = GetServerTime()
+          local sale = ns.Sales.AddDirect(name, price, "ah", price - math.floor(price * cut))
+          Ledger.OnSale(sale)
+        end
+      else
+        table.insert(listed, { name = name, link = info.itemLink, amount = price, timeLeft = info.timeLeftSeconds })
+      end
+    end
+  end
+  local db = DB()
+  db.owned = { listed = listed, pending = pending, time = GetServerTime() }
+  for id, seen in pairs(db.soldSeen or {}) do
+    if GetServerTime() - seen > 45 * 86400 then db.soldSeen[id] = nil end
+  end
+end
+
+ns.On("OWNED_AUCTIONS_UPDATED", UpdateOwned)
+ns.On("AUCTION_HOUSE_SHOW", function() C_Timer.After(1.5, Ledger.Query) end)
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() C_Timer.After(1, Ledger.Query) end)
+ns.On("AUCTION_CANCELED", function() C_Timer.After(1, Ledger.Query) end)
+
+--- Listed and pending: count, total and the items, as of the last look at your auctions.
+--- An item name only counts as many times as you hold unsold Suffix Sniper buys of it;
+--- copies beyond that (looted, bought another way) are counted in .extra instead.
+function Ledger.Owned()
+  local owned = ns.db and DB().owned or { listed = {}, pending = {} }
+  local st = Ledger.Stats()
+  local allowed = {}
+  for name, n in pairs(st and st.heldByName or {}) do allowed[name] = n end
+  local function Take(list)
+    local items, total, extra = {}, 0, 0
+    for _, a in ipairs(list or {}) do
+      if (allowed[a.name] or 0) > 0 then
+        allowed[a.name] = allowed[a.name] - 1
+        items[#items + 1] = a
+        total = total + (a.amount or 0)
+      else
+        extra = extra + 1
+      end
+    end
+    return { count = #items, total = total, items = items, extra = extra }
+  end
+  -- Sold ones are already counted as sales (not held), so they aren't capped.
+  local pending = { count = 0, total = 0, items = {}, extra = 0 }
+  for _, a in ipairs(owned.pending or {}) do
+    pending.count = pending.count + 1
+    pending.total = pending.total + (a.amount or 0)
+    pending.items[#pending.items + 1] = a
+  end
+  local listed = Take(owned.listed)
+  return listed, pending, owned.time
+end
+
+--- Prints every item name where your unsold Suffix Sniper buys and your listed auctions
+--- (from the last look) disagree.
+function Ledger.PrintMismatches()
+  local st = Ledger.Stats()
+  local owned = DB().owned
+  local onAH = {}
+  for _, a in ipairs(owned.listed or {}) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
+  local held = st and st.heldByName or {}
+  local all = {}
+  for name in pairs(held) do all[name] = true end
+  for name in pairs(onAH) do all[name] = true end
+  local rows = {}
+  for name in pairs(all) do
+    if (held[name] or 0) ~= (onAH[name] or 0) then rows[#rows + 1] = name end
+  end
+  table.sort(rows)
+  if #rows == 0 then return ns.Print("Every unsold Suffix Sniper buy is on the AH, and nothing else with those names is.") end
+  ns.Print(("%d item names don't match (bought and unsold / listed now):"):format(#rows))
+  for _, name in ipairs(rows) do
+    local times = {}
+    for _, p in ipairs(ns.db.purchases or {}) do
+      if (p.name or Logic.NameFromLink(p.link)) == name then times[#times + 1] = date("%b %d %H:%M", p.time) end
+    end
+    ns.Print(("  %s: %d / %d  (bought %s)"):format(name, held[name] or 0, onAH[name] or 0,
+      #times > 0 and table.concat(times, ", ") or "never"))
+  end
+end
+
+-- Profit for today, the last 7 days and all time; recomputed when anything changes.
+local cached, cacheKey
+function Ledger.Stats()
+  if not ns.db then return nil end
+  local db = DB()
+  local purchases, sales, lost = db.purchases or {}, db.sales or {}, db.lostDeposits
+  local key = #purchases .. "|" .. #sales .. "|" .. #lost .. "|" .. date("%Y%m%d")
+  if cached and cacheKey == key then return cached end
+  local list = {}
+  for i, p in ipairs(purchases) do
+    list[i] = { name = p.name or Logic.NameFromLink(p.link), price = p.price, time = p.time }
+  end
+  local now = GetServerTime()
+  local t = date("*t", now)
+  local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
+  local totals, heldCount, heldCost, heldByName = Logic.LedgerStats(list, sales, lost, { midnight, now - 7 * 86400, 0 })
+  cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
+    heldByName = heldByName }
+  cacheKey = key
+  return cached
+end

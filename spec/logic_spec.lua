@@ -334,6 +334,40 @@ describe("BuyPlan", function()
   end)
 end)
 
+describe("LedgerStats", function()
+  local DAY = 86400
+  local purchases = {
+    { name = "Orb of Fiery Wrath", price = 24612, time = 100 },
+    { name = "Orb of Fiery Wrath", price = 26259, time = 110 },
+    { name = "Cloak of the Monkey", price = 10000, time = 120 },
+  }
+  local sales = {
+    { name = "Orb of Fiery Wrath", price = 75676, cut = 3784, time = 5 * DAY },
+    { name = "Gloves of the Bear", price = 50000, cut = 2500, time = 6 * DAY }, -- not a Sniper buy
+    { name = "Cloak of the Monkey", price = 30000, cut = 1500, time = 50 }, -- sold before it was bought
+  }
+  local lost = { { deposit = 1910, time = 6 * DAY } }
+  it("matches sales to earlier purchases and subtracts cut, cost and lost deposits", function()
+    local totals, held, heldCost, byName = Logic.LedgerStats(purchases, sales, lost, { 0 })
+    assert.are.same({ ["Orb of Fiery Wrath"] = 1, ["Cloak of the Monkey"] = 1 }, byName)
+    local t = totals[1]
+    assert.are.equal(1, t.sold)
+    assert.are.equal(75676, t.gross)
+    assert.are.equal(3784, t.cut)
+    assert.are.equal(24612, t.cost)
+    assert.are.equal(1910, t.lost)
+    assert.are.equal(75676 - 3784 - 24612 - 1910, t.profit)
+    assert.are.equal(2, held)
+    assert.are.equal(26259 + 10000, heldCost)
+  end)
+  it("splits by time window", function()
+    local totals = Logic.LedgerStats(purchases, sales, lost, { 0, 5.5 * DAY })
+    assert.are.equal(1, totals[1].sold)
+    assert.are.equal(0, totals[2].sold)
+    assert.are.equal(-1910, totals[2].profit)
+  end)
+end)
+
 describe("LowestOther", function()
   it("finds the cheapest listing other than this one", function()
     assert.are.equal(140000, Logic.LowestOther({ 120000, 140000, 140000 }, 120000))
