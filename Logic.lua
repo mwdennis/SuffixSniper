@@ -414,9 +414,9 @@ end
 --- The cheapest other listing worth undercutting: the first (prices sorted, cheapest first)
 --- that leaves at least the floor after the undercut. Returns it (or nil) and how many
 --- cheaper ones were skipped.
-function Logic.UndercutTarget(prices, undercut, floor)
+function Logic.UndercutTarget(prices, undercut, minPrice)
   for i, price in ipairs(prices) do
-    if not floor or price - (undercut or 0) >= floor then return price, i - 1 end
+    if not minPrice or price - (undercut or 0) >= minPrice then return price, i - 1 end
   end
   return nil, #prices
 end
