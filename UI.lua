@@ -354,9 +354,9 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("  listed", listed.count, 0.8, 0.8, 0.8, 1, 1, 1)
       tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count), 0.8, 0.8, 0.8, 1, 1, 1)
       if pending.count > 0 then
-        tt:AddLine(("Profit includes %d sold with the gold still on its way."):format(pending.count), 0.7, 0.7, 0.7, true)
+        tt:AddLine(("Not yet counted: %d sold with the gold on its way (see Pending)."):format(pending.count), 0.7, 0.7, 0.7, true)
       end
-      tt:AddLine("Sales count once you open your mailbox. Deposits are tracked from this version on.", 0.7, 0.7, 0.7, true)
+      tt:AddLine("A sale counts once its gold reaches your mailbox. Deposits are tracked from v0.1.22 on.", 0.7, 0.7, 0.7, true)
     end },
 }
 

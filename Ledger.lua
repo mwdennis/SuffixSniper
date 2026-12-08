@@ -256,16 +256,27 @@ function Ledger.Stats()
   if not ns.db then return nil end
   local db = DB()
   local purchases, sales, lost = db.purchases or {}, db.sales or {}, db.lostDeposits
-  local key = #purchases .. "|" .. #sales .. "|" .. #lost .. "|" .. date("%Y%m%d")
+  -- Sales seen on your auction list but whose mail hasn't come yet are pending (for up to
+  -- a few hours, in case the mail was read some way Suffix Sniper didn't see).
+  local now = GetServerTime()
+  local pendingCount = 0
+  for _, sale in ipairs(sales) do
+    if sale.via == "ah" and not sale.mailed and now - (sale.time or 0) < 3 * 3600 then pendingCount = pendingCount + 1 end
+  end
+  local key = #purchases .. "|" .. #sales .. "|" .. #lost .. "|" .. pendingCount .. "|" .. date("%Y%m%d")
   if cached and cacheKey == key then return cached end
   local list = {}
   for i, p in ipairs(purchases) do
     list[i] = { name = p.name or Logic.NameFromLink(p.link), price = p.price, time = p.time }
   end
-  local now = GetServerTime()
+  local counted = {}
+  for i, sale in ipairs(sales) do
+    counted[i] = sale.via == "ah" and not sale.mailed and now - (sale.time or 0) < 3 * 3600
+      and setmetatable({ pending = true }, { __index = sale }) or sale
+  end
   local t = date("*t", now)
   local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
-  local totals, heldCount, heldCost, heldByName = Logic.LedgerStats(list, sales, lost, { midnight, now - 7 * 86400, 0 })
+  local totals, heldCount, heldCost, heldByName = Logic.LedgerStats(list, counted, lost, { midnight, now - 7 * 86400, 0 })
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
     heldByName = heldByName }
   cacheKey = key
