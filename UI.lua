@@ -6,7 +6,7 @@ ns.UI = UI
 
 local MAX_ROWS = 40        -- rows created; as many as fit are shown
 local ROW_HEIGHT = 20
-local BOX_HEIGHT = 19
+local BOX_HEIGHT = 21
 local BOX_TOP = -4         -- top of the two rows of setting boxes
 local HEADER_TOP = BOX_TOP - 2 * BOX_HEIGHT - 2 - 6
 local LIST_TOP = HEADER_TOP - 22  -- first row's top, below the column headers
@@ -248,6 +248,60 @@ local function MakeBox(parent, height)
   return b
 end
 
+-- The auction house's gold display (its thin gold edge and dark fill), copied texture by
+-- texture so the boxes look the same on whatever this client draws. Falls back to MakeBox.
+local function MoneyBorder()
+  local ah = AuctionHouseFrame
+  return ah and (ah.MoneyFrameBorder or ah.MoneyFrameInset)
+end
+local function MakeGoldBox(parent, height)
+  local src = MoneyBorder()
+  local regions = src and { src:GetRegions() } or {}
+  local textures = {}
+  for _, r in ipairs(regions) do
+    if r.IsObjectType and r:IsObjectType("Texture") then textures[#textures + 1] = r end
+  end
+  if #textures == 0 then return MakeBox(parent, height) end
+  local b = CreateFrame("Button", nil, parent)
+  b:SetHeight(height)
+  local fill = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+  fill:SetPoint("TOPLEFT", 2, -2)
+  fill:SetPoint("BOTTOMRIGHT", -2, 2)
+  fill:SetColorTexture(0, 0, 0, 0.55)
+  local copies = {}
+  for _, r in ipairs(textures) do
+    local layer, sub = r:GetDrawLayer()
+    local t = b:CreateTexture(nil, layer, nil, sub)
+    copies[r] = t
+  end
+  for r, t in pairs(copies) do
+    local ok = pcall(function()
+      local atlas = r:GetAtlas()
+      if atlas then
+        t:SetAtlas(atlas, false)
+      else
+        t:SetTexture(r:GetTexture())
+        t:SetTexCoord(r:GetTexCoord())
+      end
+      t:SetVertexColor(r:GetVertexColor())
+      t:SetBlendMode(r:GetBlendMode())
+      t:SetSize(r:GetSize())
+      for i = 1, r:GetNumPoints() do
+        local point, rel, relPoint, x, y = r:GetPoint(i)
+        if rel == src or rel == nil then
+          t:SetPoint(point, b, relPoint, x, y)
+        elseif copies[rel] then
+          t:SetPoint(point, copies[rel], relPoint, x, y)
+        end
+      end
+    end)
+    if not ok then t:Hide() end
+  end
+  b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  b.text:SetPoint("CENTER")
+  return b
+end
+
 local function MakeTab(parent, height)
   -- Blizzard's own auction house column header (the one Auctionator uses too).
   local ok, native = pcall(CreateFrame, "Button", nil, parent, "ColumnDisplayButtonShortTemplate")
@@ -419,7 +473,7 @@ local function CreateMainFrame()
   frame.settingBoxes = {}
   local colTop = {}
   for i, def in ipairs(SETTING_BOXES) do
-    local box = MakeBox(frame, def.span and 2 * BOX_HEIGHT + 2 or BOX_HEIGHT)
+    local box = MakeGoldBox(frame, def.span and 2 * BOX_HEIGHT + 2 or BOX_HEIGHT)
     if def.row == 1 then
       local left = colTop[def.col - 1]
       if left then
@@ -533,7 +587,7 @@ local function CreateMainFrame()
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
   local prevBox
   for i, def in ipairs(FOOTER_BOXES) do
-    local box = MakeBox(frame, 20)
+    local box = MakeGoldBox(frame, money and money:GetHeight() > 0 and money:GetHeight() or 22)
     if prevBox then
       box:SetPoint("LEFT", prevBox, "RIGHT", 4, 0)
     elseif money then
