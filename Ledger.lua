@@ -222,11 +222,12 @@ function Ledger.Owned()
   return listed, pending, owned.time
 end
 
---- What you paid for the next one of this item to sell (your earliest unsold Suffix
---- Sniper buy of it), or nil if you hold none.
+--- The average you paid for the ones of this item you hold (unsold Suffix Sniper buys),
+--- and how many that is; nil if you hold none.
 function Ledger.CostOf(name)
   local st = Ledger.Stats()
-  return st and st.nextCost[name]
+  if not st or not st.avgCost[name] then return nil end
+  return st.avgCost[name], st.heldByName[name]
 end
 
 --- Prints every item name where your unsold Suffix Sniper buys and your listed auctions
@@ -283,10 +284,10 @@ function Ledger.Stats()
   end
   local t = date("*t", now)
   local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
-  local totals, heldCount, heldCost, heldByName, nextCost =
+  local totals, heldCount, heldCost, heldByName, avgCost =
     Logic.LedgerStats(list, counted, lost, { midnight, now - 7 * 86400, 0 })
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
-    heldByName = heldByName, nextCost = nextCost }
+    heldByName = heldByName, avgCost = avgCost }
   cacheKey = key
   return cached
 end

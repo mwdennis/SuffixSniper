@@ -349,7 +349,7 @@ end
 --- held any more, but isn't in the totals until its gold arrives. Returns
 --- totals per start time { profit, sold, gross, cut, cost, lost } and what's still held
 --- (bought, not sold): holdingCount, holdingCost, the count per item name, and per item
---- name what the next one to sell cost (the earliest unsold purchase).
+--- name the average paid for the ones held.
 function Logic.LedgerStats(purchases, sales, lost, since)
   local open = {}
   for _, p in ipairs(purchases) do
@@ -391,18 +391,20 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   end
   for _, t in ipairs(totals) do t.profit = t.gross - t.cut - t.cost - t.lost end
 
-  local holdingCount, holdingCost, byName, nextCost = 0, 0, {}, {}
+  local holdingCount, holdingCost, byName, avgCost = 0, 0, {}, {}
   for name, list in pairs(open) do
+    local sum = 0
     for _, p in ipairs(list) do
       holdingCount = holdingCount + 1
       holdingCost = holdingCost + (p.price or 0)
+      sum = sum + (p.price or 0)
     end
     if #list > 0 then
       byName[name] = #list
-      nextCost[name] = list[1].price
+      avgCost[name] = math.floor(sum / #list + 0.5)
     end
   end
-  return totals, holdingCount, holdingCost, byName, nextCost
+  return totals, holdingCount, holdingCost, byName, avgCost
 end
 
 --- Lowest price that gets back what you paid after the AH cut.

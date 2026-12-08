@@ -367,6 +367,17 @@ describe("LedgerStats", function()
     assert.are.equal(0, totals[1].profit)
     assert.are.equal(2, held)
   end)
+  it("averages what you paid for the ones held", function()
+    -- Swashbuckler's Bracers of Nature's Wrath: 98s 98c and two at 2g 10s 20c.
+    local buys = {
+      { name = "Bracers", price = 9898, time = 1 },
+      { name = "Bracers", price = 21020, time = 2 },
+      { name = "Bracers", price = 21020, time = 3 },
+    }
+    local _, _, _, _, avg = Logic.LedgerStats(buys, {}, {}, { 0 })
+    assert.are.equal(17313, avg.Bracers)
+    assert.are.equal(18225, Logic.BreakEven(avg.Bracers, 0.05))
+  end)
   it("splits by time window", function()
     local totals = Logic.LedgerStats(purchases, sales, lost, { 0, 5.5 * DAY })
     assert.are.equal(1, totals[1].sold)

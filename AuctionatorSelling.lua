@@ -50,7 +50,8 @@ local function Apply(saleItem, itemKey)
 
   -- Don't undercut below what you paid (after the AH cut): skip listings cheaper than that.
   local undercut = ns.settings.undercut
-  local cost = ns.Ledger and ns.Ledger.CostOf(name)
+  local cost, held
+  if ns.Ledger then cost, held = ns.Ledger.CostOf(name) end
   local floor = Logic.BreakEven(cost, ns.settings.ahCut)
   local target, skipped = Logic.UndercutTarget(others, undercut, floor)
 
@@ -73,15 +74,17 @@ local function Apply(saleItem, itemKey)
     undercut = ("1s under %s"):format(skipped > 0 and ("the next listing (" .. ns.Money(target) .. ")") or "the cheapest other"),
     value = "the value",
     own = "matching your own listing",
-    ["break-even"] = "your break-even (paid " .. ns.Money(cost or 0) .. ", plus the AH cut)",
+    ["break-even"] = ("your break-even (paid %s%s, plus the AH cut)"):format(ns.Money(cost or 0),
+      (held or 1) > 1 and (" on average for the %d you hold"):format(held) or ""),
     recent = "asking price " .. ns.Money(recent),
     ["markup cap"] = ("asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
   }
   if undercut ~= 100 then why.undercut = why.undercut:gsub("^1s", ns.Money(undercut)) end
   local notes = { "value " .. ns.Money(advice.value), lowest and ("cheapest other " .. ns.Money(lowest)) or "no others listed" }
+  if floor and reason ~= "break-even" then notes[#notes + 1] = "break-even " .. ns.Money(floor) end
   if skipped > 0 then
-    notes[#notes + 1] = ("|cffff8040skipped %d cheaper listing%s: under them you'd get back less than the %s you paid|r"):format(
-      skipped, skipped == 1 and "" or "s", ns.Money(cost))
+    notes[#notes + 1] = ("|cffff8040skipped %d cheaper listing%s: under them you'd get back less than the %s you paid%s|r"):format(
+      skipped, skipped == 1 and "" or "s", ns.Money(cost), (held or 1) > 1 and " on average" or "")
   end
   ns.Print(("Set the price to %s: %s (%s)."):format(ns.Money(price), why[reason] or reason, table.concat(notes, ", ")))
 end
