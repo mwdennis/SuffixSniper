@@ -164,6 +164,20 @@ end
 
 SLASH_SUFFIXSNIPER1 = "/ssn"
 SLASH_SUFFIXSNIPER2 = "/suffixsniper"
+
+-- "[item] 3g 50s" with a shift-clicked link or the name typed in brackets.
+local function ItemAndGold(rest)
+  local link = rest:match("(|c.-|h|r)") or rest:match("(|H.-|h.-|h)")
+  local name, after
+  if link then
+    name = ns.Logic.NameFromLink(link)
+    after = rest:gsub(link:gsub("%p", "%%%0"), "")
+  else
+    name, after = rest:match("^%[(.-)%]%s*(.*)$")
+  end
+  return name, link, ns.Logic.ParseGold(after or "")
+end
+
 SlashCmdList.SUFFIXSNIPER = function(msg)
   local s = ns.settings
   local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
@@ -264,10 +278,7 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     ns.Scanner.Analyze()
   elseif cmd == "sold" then
     -- /ssn sold [item link] 21g: a sale made outside the AH.
-    local link = rest:match("(|c.-|h|r)") or rest:match("(|H.-|h.-|h)")
-    local name = link and ns.Logic.NameFromLink(link)
-    local priceText = link and rest:gsub(link:gsub("%p", "%%%0"), "") or rest
-    local price = ns.Logic.ParseGold(priceText)
+    local name, _, price = ItemAndGold(rest)
     if not name or not price then
       return ns.Print("Shift-click the item, then the price, e.g. /ssn sold [Shin Blade of Holy Wrath] 21g")
     end
@@ -278,17 +289,16 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     ns.Print(("Recorded %s as sold for %s."):format(name, ns.Money(price)))
     return
   elseif cmd == "bought" or cmd == "forget" then
-    local link = rest:match("(|c.-|h|r)") or rest:match("(|H.-|h.-|h)")
-    local name = link and ns.Logic.NameFromLink(link)
+    local name, link, price = ItemAndGold(rest)
     if not name then
       return ns.Print(cmd == "bought" and "Shift-click the item, then what you paid, e.g. /ssn bought [Hyperion Helm of the Monkey] 3g 50s"
         or "Shift-click the item, e.g. /ssn forget [Jade Circlet of the Defender]")
     end
     if cmd == "bought" then
-      local price = ns.Logic.ParseGold((rest:gsub(link:gsub("%p", "%%%0"), "")))
       if not price then return ns.Print("Add what you paid, e.g. /ssn bought [item] 3g 50s") end
       ns.db.purchases = ns.db.purchases or {}
-      table.insert(ns.db.purchases, { time = GetServerTime(), link = link, name = name, price = price, manual = true })
+      -- Dated a day back so it's matched ahead of sales recorded since.
+      table.insert(ns.db.purchases, 1, { time = GetServerTime() - 86400, link = link, name = name, price = price, manual = true })
       ns.Print(("Recorded buying %s for %s."):format(name, ns.Money(price)))
     else
       local st = ns.Ledger.Stats()
