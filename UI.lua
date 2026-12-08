@@ -352,8 +352,10 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine(("Still holding (%d)"):format(st.heldCount), "cost " .. ns.Money(st.heldCost), 1, 0.82, 0, 1, 1, 1)
       local listed, pending = ns.Ledger.Owned()
       tt:AddDoubleLine("  listed", listed.count, 0.8, 0.8, 0.8, 1, 1, 1)
-      tt:AddDoubleLine("  sold, gold pending", pending.count, 0.8, 0.8, 0.8, 1, 1, 1)
-      tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count - pending.count), 0.8, 0.8, 0.8, 1, 1, 1)
+      tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count), 0.8, 0.8, 0.8, 1, 1, 1)
+      if pending.count > 0 then
+        tt:AddLine(("Profit includes %d sold with the gold still on its way."):format(pending.count), 0.7, 0.7, 0.7, true)
+      end
       tt:AddLine("Sales count once you open your mailbox. Deposits are tracked from this version on.", 0.7, 0.7, 0.7, true)
     end },
 }

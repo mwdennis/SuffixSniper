@@ -211,20 +211,24 @@ function Ledger.Owned()
     end
     return { count = #items, total = total, items = items, extra = extra }
   end
-  local pending = Take(owned.pending) -- sold ones first: they're surely the ones you bought
+  -- Sold ones are already counted as sales (not held), so they aren't capped.
+  local pending = { count = 0, total = 0, items = {}, extra = 0 }
+  for _, a in ipairs(owned.pending or {}) do
+    pending.count = pending.count + 1
+    pending.total = pending.total + (a.amount or 0)
+    pending.items[#pending.items + 1] = a
+  end
   local listed = Take(owned.listed)
   return listed, pending, owned.time
 end
 
---- Prints every item name where your unsold Suffix Sniper buys and your auctions
---- (listed or sold, from the last look) disagree.
+--- Prints every item name where your unsold Suffix Sniper buys and your listed auctions
+--- (from the last look) disagree.
 function Ledger.PrintMismatches()
   local st = Ledger.Stats()
   local owned = DB().owned
   local onAH = {}
-  for _, list in ipairs({ owned.listed or {}, owned.pending or {} }) do
-    for _, a in ipairs(list) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
-  end
+  for _, a in ipairs(owned.listed or {}) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
   local held = st and st.heldByName or {}
   local all = {}
   for name in pairs(held) do all[name] = true end
@@ -235,7 +239,7 @@ function Ledger.PrintMismatches()
   end
   table.sort(rows)
   if #rows == 0 then return ns.Print("Every unsold Suffix Sniper buy is on the AH, and nothing else with those names is.") end
-  ns.Print(("%d item names don't match (bought and unsold / on the AH):"):format(#rows))
+  ns.Print(("%d item names don't match (bought and unsold / listed now):"):format(#rows))
   for _, name in ipairs(rows) do
     local times = {}
     for _, p in ipairs(ns.db.purchases or {}) do
