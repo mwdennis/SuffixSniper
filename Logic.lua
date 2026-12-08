@@ -344,7 +344,9 @@ end
 --- Profit from flips: each sale matched to the earliest earlier purchase of the same item +
 --- suffix (sales of things you didn't buy with Suffix Sniper don't count). purchases:
 --- { name, price, time }; sales: { name, price, cut, time }; lost: deposits forfeited on
---- expired or cancelled listings, { deposit, time }. since: list of start times. Returns
+--- expired or cancelled listings, { deposit, time }. since: list of start times. A sale
+--- marked pending (sold, gold not delivered) is matched to its purchase, so it isn't
+--- held any more, but isn't in the totals until its gold arrives. Returns
 --- totals per start time { profit, sold, gross, cut, cost, lost } and what's still held
 --- (bought, not sold): holdingCount, holdingCost, and the count per item name.
 function Logic.LedgerStats(purchases, sales, lost, since)
@@ -368,7 +370,7 @@ function Logic.LedgerStats(purchases, sales, lost, since)
       for i, p in ipairs(list) do
         if (p.time or 0) <= (sale.time or 0) then
           table.remove(list, i)
-          for _, t in ipairs(totals) do
+          for _, t in ipairs(sale.pending and {} or totals) do
             if (sale.time or 0) >= t.since then
               t.sold = t.sold + 1
               t.gross = t.gross + (sale.price or 0)
