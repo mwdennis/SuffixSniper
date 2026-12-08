@@ -129,6 +129,19 @@ for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem", "TakeInboxItem", "De
   if _G[fn] then hooksecurefunc(fn, ReadBeforeTaken) end
 end
 
+--- Removes the most recent sale of an item (one recorded twice). Returns it.
+function Sales.RemoveLatest(name)
+  if not ns.db or not name then return nil end
+  local sales = DB()
+  for i = #sales, 1, -1 do
+    if sales[i].name == name then
+      local sale = table.remove(sales, i)
+      byName = nil
+      return sale
+    end
+  end
+end
+
 --- Records a sale that didn't come through the AH (a trade, or one you enter by hand).
 function Sales.AddDirect(name, price, how, cut)
   if not ns.db or not name or not price or price <= 0 then return end

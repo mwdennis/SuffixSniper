@@ -121,7 +121,7 @@ local function ShowHelp()
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. "), |cffffffff/ssn autoprice|r (Auctionator Selling tab price, now " .. (s.autoPrice and "on" or "off") .. "), |cffffffff/ssn markup <%>|r (up to this above value when nobody's cheaper, now " .. Pct(s.markup) .. "), |cffffffff/ssn maxqty <n>|r (buy up to this many of one suffix when buying out the cheap listings pays, now " .. s.maxQty .. ")",
-    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically), |cffffffff/ssn bought [item] <gold>|r and |cffffffff/ssn forget [item]|r (add a buy it missed, or remove one that didn't happen), |cffffffff/ssn ledger|r (buys and auctions that don't match)",
+    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically), |cffffffff/ssn bought [item] <gold>|r and |cffffffff/ssn forget [item]|r (add a buy it missed, or remove one that didn't happen), |cffffffff/ssn unsold [item]|r (remove a sale recorded twice), |cffffffff/ssn ledger|r (buys and auctions that don't match)",
     "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
   }) do ns.Print(l) end
 end
@@ -287,6 +287,13 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     end
     ns.Sales.AddDirect(name, price, "manual")
     ns.Print(("Recorded %s as sold for %s."):format(name, ns.Money(price)))
+    return
+  elseif cmd == "unsold" then
+    local name = ItemAndGold(rest)
+    if not name then return ns.Print("Shift-click the item or type it in brackets, e.g. /ssn unsold [Swamp Ring of the Channeler]") end
+    local sale = ns.Sales.RemoveLatest(name)
+    if not sale then return ns.Print("No recorded sale of", name) end
+    ns.Print(("Removed the sale of %s on %s for %s."):format(name, date("%b %d %H:%M", sale.time), ns.Money(sale.price)))
     return
   elseif cmd == "bought" or cmd == "forget" then
     local name, link, price = ItemAndGold(rest)
