@@ -70,10 +70,8 @@ end
 -- A mail only says how many days it has left, so the sale time is estimated; a sale is
 -- recognised again by item, price, buyer and that estimate rounded to 6 hours (checking
 -- the neighbouring 6-hour windows too, in case the estimate crosses a boundary).
--- The buyer's name isn't part of the key: it can still be loading the first time a mail is
--- read, which made the same sale look new on the next read.
-local function SaleKey(name, price, _, bucket)
-  return table.concat({ name, price, bucket }, "|")
+local function SaleKey(name, price, buyer, bucket)
+  return table.concat({ name, price, buyer or "", bucket }, "|")
 end
 
 -- A sale already recorded from your auction list (Ledger) is the same one as this mail's:
@@ -89,9 +87,12 @@ local function ClaimAuctionSale(name, price, soldAt)
 end
 
 --- Reads one mail; records it if it's an "Auction successful" mail not seen before.
-local function ReadOne(i)
+--- lastChance: the mail is being taken right now, so record it even if the buyer's name
+--- hasn't loaded yet (otherwise wait for it: a later read would see a different key).
+local function ReadOne(i, lastChance)
   local invoiceType, itemName, buyer, bid, _, _, consignment, _, _, count = GetInboxInvoiceInfo(i)
   if invoiceType ~= "seller" or not itemName or not bid or bid <= 0 then return 0 end
+  if (not buyer or buyer == "") and not lastChance then return 0 end
   local sales, keys = DB()
   local now = GetServerTime()
   local daysLeft = select(7, GetInboxHeaderInfo(i)) or 30
@@ -103,9 +104,9 @@ local function ReadOne(i)
   end
   keys[SaleKey(itemName, bid, buyer, bucket)] = now
   if ClaimAuctionSale(itemName, bid, soldAt) then return 0 end
-  -- Already recorded from this mail (by an older key)?
+  -- Read without the buyer's name a moment ago (taken just as it loaded)?
   for _, sale in ipairs(Index()[itemName] or {}) do
-    if sale.via == nil and sale.price == bid and math.abs(sale.time - soldAt) < 6 * 3600 then return 0 end
+    if sale.via == nil and sale.price == bid and math.abs(sale.time - soldAt) <= 2 then return 0 end
   end
   local sale = { time = math.floor(soldAt), name = itemName, price = bid,
     cut = consignment or 0, count = (count and count > 0) and count or 1 }
@@ -140,7 +141,7 @@ end
 -- mail is also read the moment something takes from it or deletes it.
 local function ReadBeforeTaken(index)
   if not ns.db or type(index) ~= "number" then return end
-  if ReadOne(index) > 0 then
+  if ReadOne(index, true) > 0 then
     Trim()
     ns.Print("Recorded a sale from your mail.")
   end
