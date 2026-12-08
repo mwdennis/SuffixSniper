@@ -14,6 +14,20 @@ local byName -- full item name -> list of sales (built on first use)
 local function DB()
   ns.db.sales = ns.db.sales or {}
   ns.db.saleKeys = ns.db.saleKeys or {}
+  if not ns.db.salesDeduped then
+    -- One-time cleanup: the same mail read twice in one moment made identical records.
+    local seen, kept = {}, {}
+    for _, sale in ipairs(ns.db.sales) do
+      local key = table.concat({ sale.name or "", sale.price or 0, sale.time or 0, sale.via or "mail" }, "|")
+      if not seen[key] then
+        seen[key] = true
+        kept[#kept + 1] = sale
+      end
+    end
+    ns.db.sales = kept
+    ns.db.salesDeduped = true
+    byName = nil
+  end
   return ns.db.sales, ns.db.saleKeys
 end
 
@@ -56,8 +70,10 @@ end
 -- A mail only says how many days it has left, so the sale time is estimated; a sale is
 -- recognised again by item, price, buyer and that estimate rounded to 6 hours (checking
 -- the neighbouring 6-hour windows too, in case the estimate crosses a boundary).
-local function SaleKey(name, price, buyer, bucket)
-  return table.concat({ name, price, buyer or "", bucket }, "|")
+-- The buyer's name isn't part of the key: it can still be loading the first time a mail is
+-- read, which made the same sale look new on the next read.
+local function SaleKey(name, price, _, bucket)
+  return table.concat({ name, price, bucket }, "|")
 end
 
 -- A sale already recorded from your auction list (Ledger) is the same one as this mail's:
@@ -87,6 +103,10 @@ local function ReadOne(i)
   end
   keys[SaleKey(itemName, bid, buyer, bucket)] = now
   if ClaimAuctionSale(itemName, bid, soldAt) then return 0 end
+  -- Already recorded from this mail (by an older key)?
+  for _, sale in ipairs(Index()[itemName] or {}) do
+    if sale.via == nil and sale.price == bid and math.abs(sale.time - soldAt) < 6 * 3600 then return 0 end
+  end
   local sale = { time = math.floor(soldAt), name = itemName, price = bid,
     cut = consignment or 0, count = (count and count > 0) and count or 1 }
   table.insert(sales, sale)
