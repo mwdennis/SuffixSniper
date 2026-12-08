@@ -13,21 +13,24 @@ local hooked = false
 
 --- Cheapest listing of this item + suffix in the search results that isn't yours, and
 --- your own cheapest.
-local function LowestOther(itemKey, name)
-  local lowest, own
+--- Other sellers' prices for this item + suffix in the search results, cheapest first,
+--- and your own cheapest.
+local function OtherPrices(itemKey, name)
+  local others, own = {}, nil
   local n = C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
   for i = 1, n do
     local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
     if r and r.buyoutAmount and r.buyoutAmount > 0 and Logic.NameFromLink(r.itemLink) == name then
-      local unit = r.buyoutAmount / math.max(r.quantity or 1, 1)
+      local unit = math.floor(r.buyoutAmount / math.max(r.quantity or 1, 1))
       if r.containsOwnerItem then
         if not own or unit < own then own = unit end
-      elseif not lowest or unit < lowest then
-        lowest = unit
+      else
+        others[#others + 1] = unit
       end
     end
   end
-  return lowest and math.floor(lowest), n, own and math.floor(own)
+  table.sort(others)
+  return others, n, own
 end
 
 local function Apply(saleItem, itemKey)
@@ -35,45 +38,52 @@ local function Apply(saleItem, itemKey)
   local info = saleItem.itemInfo
   if not info or not info.itemLink or info.isCommodity then return end
   local name = Logic.NameFromLink(info.itemLink)
-  local lowest, results, own = LowestOther(itemKey, name)
+  local others, results, own = OtherPrices(itemKey, name)
+  local lowest = others[1]
   local advice = ns.Advice(info.itemLink, results > 0 and (lowest or false) or nil)
   if not advice or not advice.resale or advice.resale <= 0 then return end
 
   -- Fresh listing data for the tooltip too.
   if results > 0 then
-    local count = 0
-    for i = 1, results do
-      local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
-      if r and not r.containsOwnerItem and Logic.NameFromLink(r.itemLink) == name then count = count + 1 end
-    end
-    ns.db.market[name] = { lowest = lowest, count = count, time = GetServerTime() }
+    ns.db.market[name] = { lowest = lowest, count = #others, time = GetServerTime() }
   end
+
+  -- Don't undercut below what you paid (after the AH cut): skip listings cheaper than that.
+  local undercut = ns.settings.undercut
+  local cost = ns.Ledger and ns.Ledger.CostOf(name)
+  local floor = Logic.BreakEven(cost, ns.settings.ahCut)
+  local target, skipped = Logic.UndercutTarget(others, undercut, floor)
 
   -- Recent asking price for this suffix: Auctionator's history (daily lows), else own scans.
   local src = advice.sources or {}
   local recent = src.auctionator or src.history
   local markup = ns.settings.markup
-  local price, reason = Logic.ListingPrice(advice.value, lowest, ns.settings.undercut, recent, markup)
-  -- The asking price the markup was measured against: history, or the cheapest other
-  -- listing if that's higher (as ListingPrice does).
-  if lowest and (not recent or lowest - ns.settings.undercut > recent) then
-    recent = lowest - ns.settings.undercut
-  end
+  local price, reason = Logic.ListingPrice(advice.value, target, undercut, recent, markup)
+  -- The asking price the markup was measured against: history, or the listing undercut
+  -- if that's higher (as ListingPrice does).
+  if target and (not recent or target - undercut > recent) then recent = target - undercut end
   if not price or price <= 0 then return end
-  -- Never above your own cheapest listing of it: match it (no point undercutting yourself).
-  if own and price > own then price, reason = own, "own" end
+  -- Never above your own cheapest listing of it: match it (no point undercutting yourself),
+  -- unless that would be a loss.
+  if own and price > own and (not floor or own >= floor) then price, reason = own, "own" end
+  if floor and price < floor then price, reason = floor, "break-even" end
   saleItem:UpdateSalesPrice(price)
 
   local why = {
-    undercut = "1s under the cheapest other",
+    undercut = ("1s under %s"):format(skipped > 0 and ("the next listing (" .. ns.Money(target) .. ")") or "the cheapest other"),
     value = "the value",
     own = "matching your own listing",
+    ["break-even"] = "your break-even (paid " .. ns.Money(cost or 0) .. ", plus the AH cut)",
     recent = "asking price " .. ns.Money(recent),
     ["markup cap"] = ("asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
   }
-  if ns.settings.undercut ~= 100 then why.undercut = ns.Money(ns.settings.undercut) .. " under the cheapest other" end
-  ns.Print(("Set the price to %s: %s (value %s, %s)."):format(ns.Money(price), why[reason] or reason,
-    ns.Money(advice.value), lowest and ("cheapest other " .. ns.Money(lowest)) or "no others listed"))
+  if undercut ~= 100 then why.undercut = why.undercut:gsub("^1s", ns.Money(undercut)) end
+  local notes = { "value " .. ns.Money(advice.value), lowest and ("cheapest other " .. ns.Money(lowest)) or "no others listed" }
+  if skipped > 0 then
+    notes[#notes + 1] = ("|cffff8040skipped %d cheaper listing%s: under them you'd get back less than the %s you paid|r"):format(
+      skipped, skipped == 1 and "" or "s", ns.Money(cost))
+  end
+  ns.Print(("Set the price to %s: %s (%s)."):format(ns.Money(price), why[reason] or reason, table.concat(notes, ", ")))
 end
 
 local function FindSaleItem()
