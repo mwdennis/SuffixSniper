@@ -2,7 +2,7 @@
 ## Title: Suffix Sniper
 ## Notes: Finds underpriced premium-suffix greens (of the Monkey, of the Tiger, ...) using Auctionator full scans and TradeSkillMaster prices.
 ## Author: Men with Fancy Hats
-## Version: 0.1.28
+## Version: 0.1.29
 ## OptionalDeps: Auctionator, TradeSkillMaster
 ## SavedVariables: SuffixSniperDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_02
