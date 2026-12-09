@@ -128,6 +128,9 @@ local function AddCutLosses(tooltip, advice)
   elseif last.more then
     tooltip:AddLine(("  Keep listing: about %d more expired listing%s before %sing pays more."):format(
       last.more, last.more == 1 and "" or "s", how), 0.7, 0.7, 0.7, true)
+  elseif last.best == "keep" then
+    tooltip:AddLine(("  Keep listing: 100+ more expired listings before %sing pays more."):format(how),
+      0.7, 0.7, 0.7, true)
   end
 end
 
