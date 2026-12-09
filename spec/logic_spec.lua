@@ -367,6 +367,16 @@ describe("LedgerStats", function()
     assert.are.equal(0, totals[1].profit)
     assert.are.equal(2, held)
   end)
+  it("splits profit by the character that sold", function()
+    local buys = { { name = "Ring", price = 10000, time = 1 }, { name = "Ring", price = 10000, time = 2 } }
+    local sold = {
+      { name = "Ring", price = 30000, cut = 1500, time = 10, char = "Peyter-Forever" },
+      { name = "Ring", price = 20000, cut = 1000, time = 11, char = "Alt-Forever" },
+    }
+    local totals = Logic.LedgerStats(buys, sold, { { deposit = 500, time = 12, char = "Alt-Forever" } }, { 0 })
+    assert.are.same({ sold = 1, profit = 18500 }, totals[1].byChar["Peyter-Forever"])
+    assert.are.same({ sold = 1, profit = 8500 }, totals[1].byChar["Alt-Forever"])
+  end)
   it("averages what you paid for the ones held", function()
     -- Swashbuckler's Bracers of Nature's Wrath: 98s 98c and two at 2g 10s 20c.
     local buys = {

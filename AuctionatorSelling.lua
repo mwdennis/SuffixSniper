@@ -22,7 +22,7 @@ local function OtherPrices(itemKey, name)
     local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
     if r and r.buyoutAmount and r.buyoutAmount > 0 and Logic.NameFromLink(r.itemLink) == name then
       local unit = math.floor(r.buyoutAmount / math.max(r.quantity or 1, 1))
-      if r.containsOwnerItem then
+      if ns.IsMyListing(r) then
         if not own or unit < own then own = unit end
       else
         others[#others + 1] = unit

@@ -364,7 +364,16 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   table.sort(ordered, function(a, b) return (a.time or 0) < (b.time or 0) end)
 
   local totals = {}
-  for i, start in ipairs(since) do totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0 } end
+  for i, start in ipairs(since) do
+    totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0, byChar = {} }
+  end
+  -- Per character (who sold it, or whose listing expired); "" for records from before
+  -- characters were recorded.
+  local function Char(t, char)
+    char = char or ""
+    t.byChar[char] = t.byChar[char] or { sold = 0, profit = 0 }
+    return t.byChar[char]
+  end
   for _, sale in ipairs(ordered) do
     local list = open[sale.name]
     if list then
@@ -377,6 +386,9 @@ function Logic.LedgerStats(purchases, sales, lost, since)
               t.gross = t.gross + (sale.price or 0)
               t.cut = t.cut + (sale.cut or 0)
               t.cost = t.cost + (p.price or 0)
+              local c = Char(t, sale.char)
+              c.sold = c.sold + 1
+              c.profit = c.profit + (sale.price or 0) - (sale.cut or 0) - (p.price or 0)
             end
           end
           break
@@ -386,7 +398,11 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   end
   for _, l in ipairs(lost or {}) do
     for _, t in ipairs(totals) do
-      if (l.time or 0) >= t.since then t.lost = t.lost + (l.deposit or 0) end
+      if (l.time or 0) >= t.since then
+        t.lost = t.lost + (l.deposit or 0)
+        local c = Char(t, l.char)
+        c.profit = c.profit - (l.deposit or 0)
+      end
     end
   end
   for _, t in ipairs(totals) do t.profit = t.gross - t.cut - t.cost - t.lost end
