@@ -713,6 +713,12 @@ local function AHOnScreen()
   return left ~= nil and right ~= nil and right > 0 and left < screenRight
 end
 
+--- A label without colour codes or icons, so "|cff4080ff+|r" reads as "+".
+local function PlainLabel(text)
+  if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
+  return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""))
+end
+
 local function BottomTabs(ah, includeSelf)
   if not AHOnScreen() then return {} end
   local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
@@ -741,8 +747,12 @@ local function BottomTabs(ah, includeSelf)
     if math.abs(top - refTop) > tolerance or left < ahLeft - 20 or left > ahRight + 300 then return nil end
     local height = f:GetHeight()
     if isSecret(height) or not height or math.abs(height * scale - refHeight) > tolerance * 2 then return nil end
-    local text = f.GetText and f:GetText()
-    if isSecret(text) or type(text) ~= "string" or not text:match("%S") then return nil end
+    -- A real tab has a word for a label and can be seen: Waylaid shows an invisible "+"
+    -- button in the row while its tab is selected, which isn't one.
+    local text = PlainLabel(f.GetText and f:GetText())
+    if not text or not text:match("%a") then return nil end
+    local alpha = f.GetEffectiveAlpha and f:GetEffectiveAlpha()
+    if alpha and not isSecret(alpha) and alpha < 0.05 then return nil end
     return left
   end
 
@@ -811,12 +821,20 @@ end
 
 -- Clicking any other tab in the row (including other addons' tabs, which don't go through
 -- SetDisplayMode) closes our panel and un-highlights our tab.
+-- They're also watched: another addon resizing or moving its own tab (Waylaid does when
+-- its tab is selected) breaks the row, so it's checked and laid out again.
 local hookedTabs = {}
 local function HookRowTabs(tabs)
   for _, t in ipairs(tabs) do
     if t ~= tab and not hookedTabs[t] then
       hookedTabs[t] = true
-      t:HookScript("OnClick", function() UI.HidePanel() end)
+      t:HookScript("OnClick", function()
+        UI.HidePanel()
+        C_Timer.After(0.05, function() if UI.QueueRepair then UI.QueueRepair() end end)
+      end)
+      for _, method in ipairs({ "SetPoint", "SetWidth", "SetSize", "ClearAllPoints" }) do
+        hooksecurefunc(t, method, function() if UI.QueueRepair then UI.QueueRepair() end end)
+      end
     end
   end
 end
@@ -968,11 +986,19 @@ function UI.ResetTabOrder()
   rowOrder, rowOrderPartial = nil, false
 end
 
+--- A tab we lay out: shown, with a word for a label (not Waylaid's "+" button).
+local function IsRowTab(t)
+  if not t:IsShown() then return false end
+  if t == tab then return true end
+  local text = PlainLabel(t.GetText and t:GetText())
+  return text ~= nil and text:match("%a") ~= nil
+end
+
 local function Layout()
   local ah = AuctionHouseFrame
   local order = {}
   for _, t in ipairs(rowOrder) do
-    if t:IsShown() then order[#order + 1] = t end
+    if IsRowTab(t) then order[#order + 1] = t end
   end
   local n = #order
   if n < 2 then return end
@@ -1026,12 +1052,16 @@ end
 local function RowIntact()
   if not rowOrder then return true end
   local prevRight
-  for i, t in ipairs(rowOrder) do
-    if t:IsShown() then
-      if i > 1 and t:GetNumPoints() ~= 1 then return false end
+  local first = true
+  for _, t in ipairs(rowOrder) do
+    if IsRowTab(t) then
+      if not first and t:GetNumPoints() ~= 1 then return false end
+      first = false
       if applied[t] and math.abs(t:GetWidth() - applied[t]) > 1 then return false end
       local l, r = ScreenLeft(t), ScreenRight(t)
       if prevRight and l and l < prevRight - 25 * t:GetEffectiveScale() then return false end
+      -- A gap: a tab moved away from the one before it.
+      if prevRight and l and l > prevRight + (rowGap + 6) * t:GetEffectiveScale() then return false end
       prevRight = r
     end
   end
@@ -1071,17 +1101,28 @@ end
 
 -- If anything other than PlaceTab moves or resizes our tab, put it back on the next frame.
 local repairQueued = false
+local recentRepairs = {}
 local function QueueRepair()
   if placing or repairQueued then return end
   repairQueued = true
   C_Timer.After(0, function()
     repairQueued = false
     if tab and TabLooksWrong() then
+      -- If another addon keeps undoing it, give up for a moment rather than fight it.
+      local now = GetTime()
+      while recentRepairs[1] and now - recentRepairs[1] > 2 do table.remove(recentRepairs, 1) end
+      if #recentRepairs >= 10 then
+        UI.debug.fit = "repairs paused: another addon keeps changing the tabs"
+        return
+      end
+      recentRepairs[#recentRepairs + 1] = now
       UI.debug.repairs = (UI.debug.repairs or 0) + 1
       PlaceTab()
     end
   end)
 end
+
+UI.QueueRepair = QueueRepair
 
 local function CreateTab()
   local ah = AuctionHouseFrame
