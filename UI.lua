@@ -811,12 +811,20 @@ end
 
 -- Clicking any other tab in the row (including other addons' tabs, which don't go through
 -- SetDisplayMode) closes our panel and un-highlights our tab.
+-- They're also watched: another addon resizing or moving its own tab (Waylaid does when
+-- its tab is selected) breaks the row, so it's checked and laid out again.
 local hookedTabs = {}
 local function HookRowTabs(tabs)
   for _, t in ipairs(tabs) do
     if t ~= tab and not hookedTabs[t] then
       hookedTabs[t] = true
-      t:HookScript("OnClick", function() UI.HidePanel() end)
+      t:HookScript("OnClick", function()
+        UI.HidePanel()
+        C_Timer.After(0.05, function() if UI.QueueRepair then UI.QueueRepair() end end)
+      end)
+      for _, method in ipairs({ "SetPoint", "SetWidth", "SetSize", "ClearAllPoints" }) do
+        hooksecurefunc(t, method, function() if UI.QueueRepair then UI.QueueRepair() end end)
+      end
     end
   end
 end
@@ -1032,6 +1040,8 @@ local function RowIntact()
       if applied[t] and math.abs(t:GetWidth() - applied[t]) > 1 then return false end
       local l, r = ScreenLeft(t), ScreenRight(t)
       if prevRight and l and l < prevRight - 25 * t:GetEffectiveScale() then return false end
+      -- A gap: a tab moved away from the one before it.
+      if prevRight and l and l > prevRight + (rowGap + 6) * t:GetEffectiveScale() then return false end
       prevRight = r
     end
   end
@@ -1071,17 +1081,28 @@ end
 
 -- If anything other than PlaceTab moves or resizes our tab, put it back on the next frame.
 local repairQueued = false
+local recentRepairs = {}
 local function QueueRepair()
   if placing or repairQueued then return end
   repairQueued = true
   C_Timer.After(0, function()
     repairQueued = false
     if tab and TabLooksWrong() then
+      -- If another addon keeps undoing it, give up for a moment rather than fight it.
+      local now = GetTime()
+      while recentRepairs[1] and now - recentRepairs[1] > 2 do table.remove(recentRepairs, 1) end
+      if #recentRepairs >= 10 then
+        UI.debug.fit = "repairs paused: another addon keeps changing the tabs"
+        return
+      end
+      recentRepairs[#recentRepairs + 1] = now
       UI.debug.repairs = (UI.debug.repairs or 0) + 1
       PlaceTab()
     end
   end)
 end
+
+UI.QueueRepair = QueueRepair
 
 local function CreateTab()
   local ah = AuctionHouseFrame
