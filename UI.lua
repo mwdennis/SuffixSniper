@@ -713,6 +713,12 @@ local function AHOnScreen()
   return left ~= nil and right ~= nil and right > 0 and left < screenRight
 end
 
+--- A label without colour codes or icons, so "|cff4080ff+|r" reads as "+".
+local function PlainLabel(text)
+  if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
+  return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""))
+end
+
 local function BottomTabs(ah, includeSelf)
   if not AHOnScreen() then return {} end
   local ref = ah.BuyTab or (ah.Tabs and ah.Tabs[1])
@@ -743,8 +749,8 @@ local function BottomTabs(ah, includeSelf)
     if isSecret(height) or not height or math.abs(height * scale - refHeight) > tolerance * 2 then return nil end
     -- A real tab has a word for a label and can be seen: Waylaid shows an invisible "+"
     -- button in the row while its tab is selected, which isn't one.
-    local text = f.GetText and f:GetText()
-    if isSecret(text) or type(text) ~= "string" or not text:match("%a") then return nil end
+    local text = PlainLabel(f.GetText and f:GetText())
+    if not text or not text:match("%a") then return nil end
     local alpha = f.GetEffectiveAlpha and f:GetEffectiveAlpha()
     if alpha and not isSecret(alpha) and alpha < 0.05 then return nil end
     return left
@@ -984,8 +990,8 @@ end
 local function IsRowTab(t)
   if not t:IsShown() then return false end
   if t == tab then return true end
-  local text = t.GetText and t:GetText()
-  return type(text) == "string" and not (issecretvalue and issecretvalue(text)) and text:match("%a") ~= nil
+  local text = PlainLabel(t.GetText and t:GetText())
+  return text ~= nil and text:match("%a") ~= nil
 end
 
 local function Layout()
