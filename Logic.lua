@@ -432,18 +432,26 @@ end
 ---   liquidation  better of vendor price and disenchant value
 ---   rate         TSM sale rate (share of listings that sell)
 ---   trust        how many listings TSM's rate counts as (evidence weight)
----   expiries     times this copy has expired so far
+---   expiries     times this copy has expired so far, in 8-hour listings (a 24-hour
+---                expiry counts 3, a 2-hour one 1/4)
 ---   position     place in the queue of listings at or below your price (1 = first)
+---   hours        how long you'll relist for (8 by default); TSM's rate is taken to be
+---                per 8-hour listing, and a listing of h hours sells with chance
+---                1 - (1 - c)^(h/8)
 --- Expected net from listing at p with chance c per listing: p * (1 - cut) less the
 --- deposits lost before it sells, deposit * (1/c - 1). Each expiry lowers c:
 --- trust * rate / (trust + expiries), split by queue position.
 --- Returns { keep, below, liquidation, chance, best = "keep" | "below" | "liquidate",
---- more = further expiries before liquidating wins (when keeping is best) }, or nil.
+--- more = further expiries (of your relisting length) before liquidating wins, when keeping
+--- is best }, or nil.
 function Logic.CutLosses(o)
   if not o.price or not o.rate or o.rate <= 0 or not o.liquidation then return nil end
   local trust, cut, deposit = o.trust or 10, o.cut or 0.05, o.deposit or 0
+  local span = (o.hours or 8) / 8
   local function Chance(extra, position)
-    return trust * o.rate / (trust + (o.expiries or 0) + extra) / math.max(1, position or 1)
+    local per8 = trust * o.rate / (trust + (o.expiries or 0) + extra * span) / math.max(1, position or 1)
+    per8 = math.min(per8, 0.999)
+    return 1 - (1 - per8) ^ span
   end
   local function Net(p, c)
     if c <= 0 then return -math.huge end

@@ -54,7 +54,7 @@ local function OnPost(itemLocation, duration, quantity)
   if not deposit then return end
   local posts = DB().posts
   posts[name] = posts[name] or {}
-  table.insert(posts[name], { deposit = deposit, time = GetServerTime() })
+  table.insert(posts[name], { deposit = deposit, time = GetServerTime(), hours = DURATION_HOURS[duration] })
   C_Timer.After(1, Ledger.Query)
 end
 if C_AuctionHouse and C_AuctionHouse.PostItem then
@@ -100,7 +100,8 @@ local function ReadReturns()
           db.mailSeen[key] = { n = counts[key], time = now }
           local post = PopPost(name)
           if post then
-            table.insert(db.lostDeposits, { name = name, deposit = post.deposit, time = math.floor(returnedAt), char = ns.Me() })
+            table.insert(db.lostDeposits, { name = name, deposit = post.deposit, time = math.floor(returnedAt),
+              char = ns.Me(), hours = post.hours })
           end
         end
       end

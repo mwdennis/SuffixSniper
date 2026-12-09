@@ -92,15 +92,20 @@ local function AddCutLosses(tooltip, advice)
   for _, p in ipairs(ns.db.purchases or {}) do
     if (p.name or Logic.NameFromLink(p.link)) == name and (not since or p.time < since) then since = p.time end
   end
-  local expired = 0
+  -- Each counted in 8-hour listings: a 24-hour expiry says more than a 2-hour one.
+  local expired, weight = 0, 0
   for _, l in ipairs(ns.db.lostDeposits or {}) do
-    if l.name == name and (not since or l.time >= since) then expired = expired + 1 end
+    if l.name == name and (not since or l.time >= since) then
+      expired = expired + 1
+      weight = weight + (l.hours or 8) / 8
+    end
   end
-  local perCopy = expired / held
+  local perCopy = weight / held
 
   local function For(position)
     return Logic.CutLosses({ price = price, market = unfloored, cut = s.ahCut, deposit = ns.Pricing.Deposit(itemID),
-      liquidation = liquidation, rate = rate, trust = s.trust, expiries = perCopy, position = position + ahead })
+      liquidation = liquidation, rate = rate, trust = s.trust, expiries = perCopy, position = position + ahead,
+      hours = s.listHours })
   end
   local first, last = For(1), For(held)
   if not first or not last then return end
@@ -110,8 +115,8 @@ local function AddCutLosses(tooltip, advice)
   end
 
   local function Explain(r)
-    tooltip:AddLine(("    Next listing sells about %d%% of the time%s. Expected to net %s listed at %s, vs %s to %s."):format(
-      r.chance * 100 + 0.5, expired > 0 and (" (after %d expired)"):format(expired) or "",
+    tooltip:AddLine(("    A %dh listing sells about %d%% of the time%s. Expected to net %s listed at %s, vs %s to %s."):format(
+      s.listHours, r.chance * 100 + 0.5, expired > 0 and (" (after %d expired)"):format(expired) or "",
       ns.Money(math.max(0, math.floor(r.keep))), ns.Money(price), ns.Money(liquidation), how), 0.7, 0.7, 0.7, true)
   end
   if cutCount > 0 then
@@ -126,10 +131,10 @@ local function AddCutLosses(tooltip, advice)
     tooltip:AddLine(("    Expected to net %s, vs %s holding at %s or %s to %s."):format(ns.Money(math.floor(r.below)),
       ns.Money(math.max(0, math.floor(r.keep))), ns.Money(price), ns.Money(liquidation), how), 0.7, 0.7, 0.7, true)
   elseif last.more then
-    tooltip:AddLine(("  Keep listing: about %d more expired listing%s before %sing pays more."):format(
-      last.more, last.more == 1 and "" or "s", how), 0.7, 0.7, 0.7, true)
+    tooltip:AddLine(("  Keep listing: about %d more expired %dh listing%s before %sing pays more."):format(
+      last.more, s.listHours, last.more == 1 and "" or "s", how), 0.7, 0.7, 0.7, true)
   elseif last.best == "keep" then
-    tooltip:AddLine(("  Keep listing: 100+ more expired listings before %sing pays more."):format(how),
+    tooltip:AddLine(("  Keep listing: 100+ more expired %dh listings before %sing pays more."):format(s.listHours, how),
       0.7, 0.7, 0.7, true)
   end
 end
