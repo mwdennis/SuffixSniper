@@ -451,6 +451,18 @@ local FOOTER_BOXES = {
       local listed, pending = ns.Ledger.Owned()
       tt:AddDoubleLine("  listed", listed.count, 0.8, 0.8, 0.8, 1, 1, 1)
       tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count), 0.8, 0.8, 0.8, 1, 1, 1)
+      local liq = st.heldCount > 0 and ns.Ledger.Liquidation()
+      if liq then
+        tt:AddLine(" ")
+        tt:AddLine("If you had to get rid of them", 1, 1, 1)
+        tt:AddDoubleLine("  sold to a vendor", ns.Money(liq.vendor), 0.8, 0.8, 0.8, 1, 1, 1)
+        tt:AddDoubleLine("  disenchanted (TSM value)", liq.deKnown > 0 and ns.Money(liq.disenchant) or "no TSM data",
+          0.8, 0.8, 0.8, 1, 1, 1)
+        tt:AddDoubleLine("  best of the two, each item", ns.Money(liq.best), 1, 0.82, 0, 1, 1, 1)
+        if liq.missing > 0 then
+          tt:AddLine(("  %d still loading; hover again in a moment."):format(liq.missing), 0.7, 0.7, 0.7, true)
+        end
+      end
       if pending.count > 0 then
         tt:AddLine(("Not yet counted: %d sold with the gold on its way (see Pending)."):format(pending.count), 0.7, 0.7, 0.7, true)
       end
