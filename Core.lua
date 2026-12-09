@@ -173,7 +173,7 @@ local function ShowHelp()
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
     "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. "), |cffffffff/ssn autoprice|r (Auctionator Selling tab price, now " .. (s.autoPrice and "on" or "off") .. "), |cffffffff/ssn markup <%>|r (up to this above value when nobody's cheaper, now " .. Pct(s.markup) .. "), |cffffffff/ssn maxqty <n>|r (buy up to this many of one suffix when buying out the cheap listings pays, now " .. s.maxQty .. "), |cffffffff/ssn trust <n>|r (how many listings TSM's sale rate counts as when deciding to cut your losses; lower gives up sooner, now " .. s.trust .. ")",
-    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically), |cffffffff/ssn bought [item] <gold>|r and |cffffffff/ssn forget [item]|r (add a buy it missed, or remove one that didn't happen), |cffffffff/ssn unsold [item]|r (remove a sale recorded twice), |cffffffff/ssn ledger|r (buys and auctions that don't match)",
+    "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically), |cffffffff/ssn bought [item] <gold>|r and |cffffffff/ssn forget [item]|r (add a buy it missed, or remove one that didn't happen), |cffffffff/ssn unsold [item]|r (remove a sale recorded twice), |cffffffff/ssn vendored [item]|r and |cffffffff/ssn disenchanted [item] <gold>|r (ones you got rid of that it didn't see; selling to a merchant and disenchanting yourself are recorded automatically), |cffffffff/ssn ledger|r (buys and auctions that don't match)",
     "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
   }) do ns.Print(l) end
 end
@@ -344,6 +344,25 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     end
     ns.Sales.AddDirect(name, price, "manual")
     ns.Print(("Recorded %s as sold for %s."):format(name, ns.Money(price)))
+    return
+  elseif cmd == "vendored" or cmd == "disenchanted" then
+    -- One you got rid of that Suffix Sniper didn't see.
+    local name, link, price = ItemAndGold(rest)
+    if not name then
+      return ns.Print(cmd == "vendored" and "Shift-click the item or type it in brackets, e.g. /ssn vendored [Rune Sword of Healing]"
+        or "Add what the materials were worth, e.g. /ssn disenchanted [Rune Sword of Healing] 1g 80s")
+    end
+    if not ns.Ledger.IsSniperItem(name) then return ns.Print(name, "wasn't bought with Suffix Sniper, so it isn't tracked.") end
+    if cmd == "vendored" and not price then
+      for _, p in ipairs(ns.db.purchases or {}) do
+        if not link and (p.name or ns.Logic.NameFromLink(p.link)) == name then link = p.link end
+      end
+      price = link and select(11, GetItemInfo(link))
+      if not price or price <= 0 then return ns.Print("Couldn't find its vendor price; add it, e.g. /ssn vendored [item] 2g 59s") end
+    end
+    if not price then return ns.Print("Add what the materials were worth, e.g. /ssn disenchanted [item] 1g 80s") end
+    ns.Sales.AddDirect(name, price, cmd == "vendored" and "vendor" or "disenchant")
+    ns.Print(("Recorded %s as %s for %s."):format(name, cmd, ns.Money(price)))
     return
   elseif cmd == "unsold" then
     local name = ItemAndGold(rest)

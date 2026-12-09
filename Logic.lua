@@ -365,7 +365,8 @@ function Logic.LedgerStats(purchases, sales, lost, since)
 
   local totals = {}
   for i, start in ipairs(since) do
-    totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0, byChar = {} }
+    totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0, byChar = {},
+      disposed = { count = 0, got = 0, cost = 0 } } -- vendored / disenchanted
   end
   -- Per character (who sold it, or whose listing expired); "" for records from before
   -- characters were recorded.
@@ -386,6 +387,11 @@ function Logic.LedgerStats(purchases, sales, lost, since)
               t.gross = t.gross + (sale.price or 0)
               t.cut = t.cut + (sale.cut or 0)
               t.cost = t.cost + (p.price or 0)
+              if sale.via == "vendor" or sale.via == "disenchant" then
+                t.disposed.count = t.disposed.count + 1
+                t.disposed.got = t.disposed.got + (sale.price or 0) - (sale.cut or 0)
+                t.disposed.cost = t.disposed.cost + (p.price or 0)
+              end
               local c = Char(t, sale.char)
               c.sold = c.sold + 1
               c.profit = c.profit + (sale.price or 0) - (sale.cut or 0) - (p.price or 0)

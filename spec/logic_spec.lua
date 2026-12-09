@@ -367,6 +367,16 @@ describe("LedgerStats", function()
     assert.are.equal(0, totals[1].profit)
     assert.are.equal(2, held)
   end)
+  it("keeps vendored and disenchanted items apart in the totals", function()
+    local buys = { { name = "Ring", price = 27500, time = 1 }, { name = "Ring", price = 10000, time = 2 } }
+    local sold = {
+      { name = "Ring", price = 25932, cut = 0, time = 10, via = "vendor" },
+      { name = "Ring", price = 30000, cut = 1500, time = 11 },
+    }
+    local t = Logic.LedgerStats(buys, sold, {}, { 0 })[1]
+    assert.are.equal(2, t.sold)
+    assert.are.same({ count = 1, got = 25932, cost = 27500 }, t.disposed)
+  end)
   it("splits profit by the character that sold", function()
     local buys = { { name = "Ring", price = 10000, time = 1 }, { name = "Ring", price = 10000, time = 2 } }
     local sold = {
