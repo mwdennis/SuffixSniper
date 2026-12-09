@@ -139,13 +139,19 @@ ns.On("UI_INFO_MESSAGE", function(_, message)
   end
 end)
 
--- Vendoring: while a merchant is open, a Suffix Sniper buy that leaves your bags as your
--- gold goes up was sold to it. One that comes back (bought back) is unsold again.
+-- Vendoring and disenchanting are seen in your bags: Sniper keeps a count of the Suffix
+-- Sniper buys in them and looks at what changed after each update.
+--   at a merchant, with your gold going up: vendored (and one that comes back was bought
+--     back, so it's unsold again)
+--   within a few seconds of a Disenchant cast succeeding: disenchanted, valued at the TSM
+--     market value of the materials looted (or TSM's disenchant value if no loot is seen)
 local merchantOpen, bagCounts, moneyBefore, vendoredHere = false, nil, 0, {}
+local DISENCHANT = 13262
+local disenchant -- { time, names = {}, value } while one is being worked out
 
 local function CountBags()
-  local counts = {}
-  if not C_Container then return counts end
+  local counts, links = {}, {}
+  if not C_Container then return counts, links end
   for bag = 0, 5 do
     for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
       local link = C_Container.GetContainerItemLink(bag, slot)
@@ -153,59 +159,70 @@ local function CountBags()
       if name and Ledger.IsSniperItem(name) then
         local info = C_Container.GetContainerItemInfo(bag, slot)
         counts[name] = (counts[name] or 0) + (info and info.stackCount or 1)
-        counts[name .. "|link"] = link
+        links[name] = link
       end
     end
   end
-  return counts
+  return counts, links
 end
+local bagLinks = {}
 
 local function VendorPrice(link)
   local vendor = link and select(11, GetItemInfo(link))
   return vendor and vendor > 0 and vendor or nil
 end
 
+local function LinkFor(name)
+  if bagLinks[name] then return bagLinks[name] end
+  for _, p in ipairs(ns.db.purchases or {}) do
+    if (p.name or Logic.NameFromLink(p.link)) == name and p.link then return p.link end
+  end
+end
+
+local function FinishDisenchant()
+  local d = disenchant
+  disenchant = nil
+  if not d or #d.names == 0 then return end
+  for _, name in ipairs(d.names) do
+    local value = d.value and math.floor(d.value / #d.names)
+    if not value then
+      local link = LinkFor(name)
+      local itemID = link and Logic.ItemIDFromLink(link)
+      value = itemID and ns.Pricing.TSMPrice("Destroy", "i:" .. itemID)
+    end
+    if value and value > 0 then
+      ns.Sales.AddDirect(name, value, "disenchant")
+      ns.Print(("Recorded disenchanting %s: materials worth about %s."):format(name, ns.Money(value)))
+    end
+  end
+end
+
+local function IsDisenchant(spellID)
+  if spellID == DISENCHANT then return true end
+  if not C_Spell or not C_Spell.GetSpellName then return false end
+  local ok, name = pcall(C_Spell.GetSpellName, spellID)
+  local okDE, deName = pcall(C_Spell.GetSpellName, DISENCHANT)
+  return ok and okDE and name and deName and name == deName
+end
+
+ns.On("PLAYER_LOGIN", function() C_Timer.After(3, function() bagCounts, bagLinks = CountBags() end) end)
 ns.On("MERCHANT_SHOW", function()
   merchantOpen, vendoredHere = true, {}
-  bagCounts, moneyBefore = CountBags(), GetMoney()
+  bagCounts, bagLinks = CountBags()
+  moneyBefore = GetMoney()
 end)
-ns.On("MERCHANT_CLOSED", function() merchantOpen, bagCounts = false, nil end)
-ns.On("BAG_UPDATE_DELAYED", function()
-  if not merchantOpen or not bagCounts or not ns.db then return end
-  local now, money = CountBags(), GetMoney()
-  for key, before in pairs(bagCounts) do
-    if not key:find("|link", 1, true) then
-      local gone = before - (now[key] or 0)
-      local price = VendorPrice(bagCounts[key .. "|link"])
-      if gone > 0 and money > moneyBefore and price then
-        for _ = 1, gone do
-          ns.Sales.AddDirect(key, price, "vendor")
-          vendoredHere[key] = (vendoredHere[key] or 0) + 1
-        end
-        ns.Print(("Recorded vendoring %s for %s."):format(key, ns.Money(price * gone)))
-      end
-    end
-  end
-  for key, after in pairs(now) do
-    if not key:find("|link", 1, true) then
-      local back = after - (bagCounts[key] or 0)
-      while back > 0 and (vendoredHere[key] or 0) > 0 do
-        ns.Sales.RemoveLatest(key, "vendor")
-        vendoredHere[key] = vendoredHere[key] - 1
-        back = back - 1
-        ns.Print(("Bought back %s: no longer counted as vendored."):format(key))
-      end
-    end
-  end
-  bagCounts, moneyBefore = now, money
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+  if unit ~= "player" or not IsDisenchant(spellID) then return end
+  if disenchant then FinishDisenchant() end
+  local d = { time = GetTime(), names = {} }
+  disenchant = d
+  C_Timer.After(6, function() if disenchant == d then FinishDisenchant() end end)
 end)
 
--- Disenchanting: the cast names the item; when it succeeds, the materials looted are
--- priced at TSM's market value (or, if the loot isn't seen, TSM's disenchant value).
-local DISENCHANT = 13262
-local casting, disenchanted = {}, nil
-
-local function MaterialsValue()
+ns.On("LOOT_READY", function()
+  if not disenchant or disenchant.value then return end
   local total, any = 0, false
   for i = 1, (GetNumLootItems and GetNumLootItems() or 0) do
     local link = GetLootSlotLink(i)
@@ -213,53 +230,51 @@ local function MaterialsValue()
     local itemID = link and Logic.ItemIDFromLink(link)
     if itemID then
       local each = ns.Pricing.TSMPrice("DBMarket", "i:" .. itemID) or ns.Pricing.TSMPrice("DBMinBuyout", "i:" .. itemID)
-      if each then
-        total = total + each * (quantity or 1)
-        any = true
+      if each then total, any = total + each * (quantity or 1), true end
+    end
+  end
+  if any then disenchant.value = math.floor(total) end
+  if #disenchant.names > 0 then FinishDisenchant() end
+end)
+
+ns.On("BAG_UPDATE_DELAYED", function()
+  if not ns.db then return end
+  local now, links = CountBags()
+  local before = bagCounts
+  bagCounts = now
+  for name, link in pairs(links) do bagLinks[name] = link end
+  if not before then return end
+  local money = GetMoney()
+
+  for name, had in pairs(before) do
+    local gone = had - (now[name] or 0)
+    if gone > 0 then
+      local price = VendorPrice(LinkFor(name))
+      if merchantOpen and money > moneyBefore and price then
+        for _ = 1, gone do
+          ns.Sales.AddDirect(name, price, "vendor")
+          vendoredHere[name] = (vendoredHere[name] or 0) + 1
+        end
+        ns.Print(("Recorded vendoring %s for %s."):format(name, ns.Money(price * gone)))
+      elseif disenchant and GetTime() - disenchant.time < 6 then
+        for _ = 1, gone do table.insert(disenchant.names, name) end
+        if disenchant.value then FinishDisenchant() end
       end
     end
   end
-  return any and math.floor(total) or nil
-end
-
-local function RecordDisenchant(d, value)
-  if not d or d.recorded then return end
-  d.recorded = true
-  value = value or d.estimate
-  if not value or value <= 0 then return end
-  ns.Sales.AddDirect(d.name, value, "disenchant")
-  ns.Print(("Recorded disenchanting %s: materials worth about %s."):format(d.name, ns.Money(value)))
-end
-
-ns.On("UNIT_SPELLCAST_SENT", function(unit, target, castGUID, spellID)
-  if unit ~= "player" or spellID ~= DISENCHANT or type(target) ~= "string" then return end
-  if issecretvalue and (issecretvalue(target) or issecretvalue(castGUID)) then return end
-  local name = target:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  if Ledger.IsSniperItem(name) then casting[castGUID] = { name = name } end
-end)
-ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, castGUID, spellID)
-  if unit ~= "player" or spellID ~= DISENCHANT then return end
-  local d = casting[castGUID]
-  casting[castGUID] = nil
-  if not d then return end
-  -- Estimate first, in case the loot window is never seen.
-  local link
-  for _, p in ipairs(ns.db.purchases or {}) do
-    if (p.name or Logic.NameFromLink(p.link)) == d.name and p.link then link = p.link end
+  if merchantOpen then
+    for name, have in pairs(now) do
+      local back = have - (before[name] or 0)
+      while back > 0 and (vendoredHere[name] or 0) > 0 do
+        ns.Sales.RemoveLatest(name, "vendor")
+        vendoredHere[name] = vendoredHere[name] - 1
+        back = back - 1
+        ns.Print(("Bought back %s: no longer counted as vendored."):format(name))
+      end
+    end
+    moneyBefore = money
   end
-  local itemID = link and Logic.ItemIDFromLink(link)
-  d.estimate = itemID and ns.Pricing.TSMPrice("Destroy", "i:" .. itemID)
-  disenchanted = d
-  C_Timer.After(5, function() if disenchanted == d then RecordDisenchant(d) disenchanted = nil end end)
 end)
-ns.On("LOOT_READY", function()
-  local d = disenchanted
-  if not d then return end
-  disenchanted = nil
-  RecordDisenchant(d, MaterialsValue())
-end)
-ns.On("UNIT_SPELLCAST_FAILED", function(unit, castGUID) if unit == "player" then casting[castGUID] = nil end end)
-ns.On("UNIT_SPELLCAST_INTERRUPTED", function(unit, castGUID) if unit == "player" then casting[castGUID] = nil end end)
 
 local mailTimer
 ns.On("MAIL_INBOX_UPDATE", function()
