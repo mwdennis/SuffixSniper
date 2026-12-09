@@ -78,6 +78,52 @@ events:SetScript("OnEvent", function(_, event, ...)
   end
 end)
 
+-- Your characters ------------------------------------------------------------
+-- Every character that loads Suffix Sniper is remembered, so all of them count as you:
+-- their auctions are combined in Listed / Pending, and their listings are never treated
+-- as competition (or bought).
+
+local function Squash(realm) return (realm or ""):gsub("[%s%-']", ""):lower() end
+
+--- This character as "Name-Realm".
+function ns.Me()
+  local name = UnitName("player") or "?"
+  return name .. "-" .. (GetRealmName() or "")
+end
+
+--- Short name of a "Name-Realm" key, with the realm only when it isn't this one.
+function ns.CharLabel(key)
+  if not key then return "unknown" end
+  local name, realm = key:match("^(.-)%-(.*)$")
+  if not name then return key end
+  if Squash(realm) == Squash(GetRealmName()) then return name end
+  return name .. " (" .. realm .. ")"
+end
+
+--- True if a seller name ("Name" or "Name-Realm") is one of your characters.
+function ns.IsMine(owner)
+  if type(owner) ~= "string" or owner == "" or not ns.db then return false end
+  if issecretvalue and issecretvalue(owner) then return false end
+  local name, realm = owner:match("^([^%-]+)%-(.+)$")
+  name = name or owner
+  realm = Squash(realm or GetRealmName())
+  for key in pairs(ns.db.chars or {}) do
+    local n, r = key:match("^(.-)%-(.*)$")
+    if n == name and Squash(r) == realm then return true end
+  end
+  return owner == UnitName("player")
+end
+
+--- True if an auction search result is yours (this character or another of yours).
+function ns.IsMyListing(r)
+  if not r then return false end
+  if r.containsOwnerItem or r.containsAccountItem then return true end
+  for _, owner in ipairs(type(r.owners) == "table" and r.owners or {}) do
+    if ns.IsMine(owner) then return true end
+  end
+  return false
+end
+
 ns.On("ADDON_LOADED", function(name)
   if name ~= ADDON_NAME then return end
   SuffixSniperDB = SuffixSniperDB or {}
@@ -88,6 +134,7 @@ ns.On("ADDON_LOADED", function(name)
   SuffixSniperDB.market = SuffixSniperDB.market or {}
   ns.db = SuffixSniperDB
   ns.settings = SuffixSniperDB.settings
+  SuffixSniperDB.chars = SuffixSniperDB.chars or {}
   -- v0.1.8: "history" was the old default and "tsm" is now "model".
   local st = ns.settings
   if (st.version or 1) < 2 then
@@ -106,6 +153,10 @@ ns.On("ADDON_LOADED", function(name)
     st.depositPct = nil
     st.version = 4
   end
+end)
+
+ns.On("PLAYER_LOGIN", function()
+  if ns.db then ns.db.chars[ns.Me()] = { last = GetServerTime() } end
 end)
 
 -- Slash commands -----------------------------------------------------------
@@ -305,7 +356,8 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
       if not price then return ns.Print("Add what you paid, e.g. /ssn bought [item] 3g 50s") end
       ns.db.purchases = ns.db.purchases or {}
       -- Dated a day back so it's matched ahead of sales recorded since.
-      table.insert(ns.db.purchases, 1, { time = GetServerTime() - 86400, link = link, name = name, price = price, manual = true })
+      table.insert(ns.db.purchases, 1, { time = GetServerTime() - 86400, link = link, name = name, price = price,
+        manual = true, char = ns.Me() })
       ns.Print(("Recorded buying %s for %s."):format(name, ns.Money(price)))
     else
       local st = ns.Ledger.Stats()

@@ -16,7 +16,7 @@ read_globals = {
   "C_AuctionHouse", "C_Item", "C_Timer", "Enum", "SOUNDKIT",
   "CreateFrame", "EnumerateFrames", "GameTooltip", "ItemRefTooltip", "TooltipDataProcessor", "date", "GetInboxNumItems", "GetInboxInvoiceInfo", "GetInboxHeaderInfo", "AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT", "GetTradePlayerItemLink", "GetTargetTradeMoney", "ERR_TRADE_COMPLETE", "GetBuildInfo", "GetDetailedItemLevelInfo", "GetItemInfo", "GetMoney",
   "GetMoneyString", "GetServerTime", "GetTime", "time", "PanelTemplates_DeselectTab", "PanelTemplates_SelectTab", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
-  "PanelTemplates_TabResize", "PlaySound", "UIParent", "UnitName", "geterrorhandler", "hooksecurefunc", "issecretvalue", "wipe",
+  "PanelTemplates_TabResize", "PlaySound", "UIParent", "UnitName", "GetRealmName", "geterrorhandler", "hooksecurefunc", "issecretvalue", "wipe",
 }
 
 files["spec/"] = { std = "+busted" }

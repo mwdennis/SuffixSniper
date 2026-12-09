@@ -318,7 +318,7 @@ end
 
 local function FromReplicateInfo(batch, info, link, me)
   local count, quality, buyout, owner, itemID = info[3], info[4], info[10], info[14], info[17]
-  if owner == me or not link then
+  if owner == me or ns.IsMine(owner) or not link then
     if not link and itemID and quality and ns.settings.qualities[quality] then
       batch.stats.missing = batch.stats.missing + 1
     end

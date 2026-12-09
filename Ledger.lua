@@ -14,7 +14,14 @@ local function DB()
   db.posts = db.posts or {}            -- item name -> deposits paid, oldest first
   db.lostDeposits = db.lostDeposits or {} -- { name, deposit, time }
   db.mailSeen = db.mailSeen or {}      -- expired / cancelled mails already counted
-  db.owned = db.owned or { listed = {}, pending = {} }
+  db.ownedByChar = db.ownedByChar or {} -- character -> its auctions at its last look
+  if db.owned then
+    -- Before v0.1.27 there was one list, from whichever character last looked.
+    if (db.owned.listed and #db.owned.listed > 0) or (db.owned.pending and #db.owned.pending > 0) then
+      db.ownedByChar[ns.Me()] = db.ownedByChar[ns.Me()] or db.owned
+    end
+    db.owned = nil
+  end
   return db
 end
 
@@ -93,7 +100,7 @@ local function ReadReturns()
           db.mailSeen[key] = { n = counts[key], time = now }
           local post = PopPost(name)
           if post then
-            table.insert(db.lostDeposits, { name = name, deposit = post.deposit, time = math.floor(returnedAt) })
+            table.insert(db.lostDeposits, { name = name, deposit = post.deposit, time = math.floor(returnedAt), char = ns.Me() })
           end
         end
       end
@@ -164,7 +171,7 @@ local function UpdateOwned()
     if name and Ledger.IsSniperItem(name) then
       local price = info.buyoutAmount or info.bidAmount or 0
       if info.status == sold then
-        table.insert(pending, { name = name, link = info.itemLink, amount = math.floor(price * cut) })
+        table.insert(pending, { name = name, link = info.itemLink, amount = math.floor(price * cut), char = ns.Me() })
         -- Record the sale now, rather than relying on reading its mail later.
         local db = DB()
         db.soldSeen = db.soldSeen or {}
@@ -174,12 +181,13 @@ local function UpdateOwned()
           Ledger.OnSale(sale)
         end
       else
-        table.insert(listed, { name = name, link = info.itemLink, amount = price, timeLeft = info.timeLeftSeconds })
+        table.insert(listed, { name = name, link = info.itemLink, amount = price, timeLeft = info.timeLeftSeconds,
+          char = ns.Me() })
       end
     end
   end
   local db = DB()
-  db.owned = { listed = listed, pending = pending, time = GetServerTime() }
+  db.ownedByChar[ns.Me()] = { listed = listed, pending = pending, time = GetServerTime() }
   for id, seen in pairs(db.soldSeen or {}) do
     if GetServerTime() - seen > 45 * 86400 then db.soldSeen[id] = nil end
   end
@@ -193,8 +201,27 @@ ns.On("AUCTION_CANCELED", function() C_Timer.After(1, Ledger.Query) end)
 --- Listed and pending: count, total and the items, as of the last look at your auctions.
 --- An item name only counts as many times as you hold unsold Suffix Sniper buys of it;
 --- copies beyond that (looted, bought another way) are counted in .extra instead.
+--- All your characters' auctions, each as of that character's last look: listed, pending,
+--- and when each character last looked ({ [character] = time }).
+local function AllOwned()
+  local owned = { listed = {}, pending = {} }
+  local times = {}
+  for char, o in pairs(ns.db and DB().ownedByChar or {}) do
+    times[char] = o.time
+    for _, a in ipairs(o.listed or {}) do
+      a.char = a.char or char
+      owned.listed[#owned.listed + 1] = a
+    end
+    for _, a in ipairs(o.pending or {}) do
+      a.char = a.char or char
+      owned.pending[#owned.pending + 1] = a
+    end
+  end
+  return owned, times
+end
+
 function Ledger.Owned()
-  local owned = ns.db and DB().owned or { listed = {}, pending = {} }
+  local owned, times = AllOwned()
   local st = Ledger.Stats()
   local allowed = {}
   for name, n in pairs(st and st.heldByName or {}) do allowed[name] = n end
@@ -219,7 +246,7 @@ function Ledger.Owned()
     pending.items[#pending.items + 1] = a
   end
   local listed = Take(owned.listed)
-  return listed, pending, owned.time
+  return listed, pending, times
 end
 
 --- The average you paid for the ones of this item you hold (unsold Suffix Sniper buys),
@@ -234,7 +261,7 @@ end
 --- (from the last look) disagree.
 function Ledger.PrintMismatches()
   local st = Ledger.Stats()
-  local owned = DB().owned
+  local owned = AllOwned()
   local onAH = {}
   for _, a in ipairs(owned.listed or {}) do onAH[a.name] = (onAH[a.name] or 0) + 1 end
   local held = st and st.heldByName or {}

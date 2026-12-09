@@ -108,7 +108,7 @@ local function ReadOne(i, lastChance)
   for _, sale in ipairs(Index()[itemName] or {}) do
     if sale.via == nil and sale.price == bid and math.abs(sale.time - soldAt) <= 2 then return 0 end
   end
-  local sale = { time = math.floor(soldAt), name = itemName, price = bid,
+  local sale = { time = math.floor(soldAt), name = itemName, price = bid, char = ns.Me(),
     cut = consignment or 0, count = (count and count > 0) and count or 1 }
   table.insert(sales, sale)
   Index()[itemName] = Index()[itemName] or {}
@@ -167,7 +167,8 @@ end
 function Sales.AddDirect(name, price, how, cut)
   if not ns.db or not name or not price or price <= 0 then return end
   local sales = DB()
-  local sale = { time = GetServerTime(), name = name, price = math.floor(price), cut = cut or 0, count = 1, via = how }
+  local sale = { time = GetServerTime(), name = name, price = math.floor(price), cut = cut or 0, count = 1, via = how,
+    char = ns.Me() }
   table.insert(sales, sale)
   Index()[name] = Index()[name] or {}
   table.insert(Index()[name], sale)

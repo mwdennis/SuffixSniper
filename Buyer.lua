@@ -80,7 +80,7 @@ local function ProcessResults()
     local r = C_AuctionHouse.GetItemSearchResultInfo(Buyer.key, i)
     local name = r and Logic.NameFromLink(r.itemLink)
     firstName = firstName or name
-    if r and r.buyoutAmount and r.buyoutAmount > 0 and not r.containsOwnerItem and name == wantName then
+    if r and r.buyoutAmount and r.buyoutAmount > 0 and not ns.IsMyListing(r) and name == wantName then
       listings[#listings + 1] = r
       if r.buyoutAmount <= deal.buyout and (not best or r.buyoutAmount < best.buyoutAmount) then
         best = r
@@ -344,6 +344,7 @@ function Buyer.OnBought()
   Buyer.pending = nil
   table.insert(ns.db.purchases, {
     time = GetServerTime(),
+    char = ns.Me(),
     link = p.result.itemLink or p.deal.link,
     price = p.result.buyoutAmount,
     name = p.deal.name,

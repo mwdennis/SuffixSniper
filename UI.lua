@@ -351,8 +351,17 @@ end
 local function Signed(amount)
   return amount < 0 and ("|cffff4040-" .. ns.Money(-amount) .. "|r") or ("|cff40ff40" .. ns.Money(amount) .. "|r")
 end
+local function ManyChars(items)
+  local first
+  for _, a in ipairs(items) do
+    if first and a.char ~= first then return true end
+    first = first or a.char
+  end
+  return false
+end
 local function OwnedLines(tt, title, owned, empty)
   tt:SetText(title, 1, 1, 1)
+  local many = ManyChars(owned.items)
   if (owned.extra or 0) > 0 then
     tt:AddLine(("%d more with the same name%s not counted: you don't hold that many unsold Suffix Sniper buys of them."):format(
       owned.extra, owned.extra == 1 and " is" or " are"), 1, 0.5, 0.25, true)
@@ -363,7 +372,26 @@ local function OwnedLines(tt, title, owned, empty)
       tt:AddLine(("... and %d more"):format(owned.count - 15), 0.7, 0.7, 0.7)
       break
     end
-    tt:AddDoubleLine(a.link or a.name, ns.Money(a.amount), 1, 1, 1, 1, 1, 1)
+    local label = a.link or a.name
+    if many then label = label .. " |cff999999" .. ns.CharLabel(a.char) .. "|r" end
+    tt:AddDoubleLine(label, ns.Money(a.amount), 1, 1, 1, 1, 1, 1)
+  end
+end
+-- When each of your characters last looked at its auctions.
+local function AsOfLines(tt, times)
+  local chars = {}
+  for char in pairs(times or {}) do chars[#chars + 1] = char end
+  table.sort(chars)
+  if #chars == 0 then
+    return tt:AddLine("Updates when the AH opens and after you post.", 0.7, 0.7, 0.7, true)
+  end
+  if #chars == 1 then
+    return tt:AddLine(("As of %s; refreshed when the AH opens and after you post."):format(date("%H:%M", times[chars[1]])),
+      0.7, 0.7, 0.7, true)
+  end
+  tt:AddLine("Each character as of its last visit to the AH:", 0.7, 0.7, 0.7, true)
+  for _, char in ipairs(chars) do
+    tt:AddDoubleLine("  " .. ns.CharLabel(char), date("%b %d %H:%M", times[char]), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
   end
 end
 local FOOTER_BOXES = {
@@ -372,19 +400,19 @@ local FOOTER_BOXES = {
       return ("Listed: %d for %s"):format(listed.count, ns.Money(listed.total))
     end,
     tooltip = function(tt)
-      local listed, _, time = ns.Ledger.Owned()
+      local listed, _, times = ns.Ledger.Owned()
       OwnedLines(tt, "Your Suffix Sniper buys on the AH", listed, "None listed.")
-      tt:AddLine(time and ("As of %s; refreshed when the AH opens and after you post."):format(date("%H:%M", time))
-        or "Updates when the AH opens and after you post.", 0.7, 0.7, 0.7, true)
+      AsOfLines(tt, times)
     end },
   { text = function()
       local _, pending = ns.Ledger.Owned()
       return ("Pending: %d for %s"):format(pending.count, ns.Money(pending.total))
     end,
     tooltip = function(tt)
-      local _, pending = ns.Ledger.Owned()
+      local _, pending, times = ns.Ledger.Owned()
       OwnedLines(tt, "Sold, gold on its way", pending, "Nothing waiting.")
       tt:AddLine("After the AH cut. The gold reaches your mailbox about an hour after the sale.", 0.7, 0.7, 0.7, true)
+      AsOfLines(tt, times)
     end },
   { text = function()
       local st = ns.Ledger.Stats()
@@ -402,6 +430,22 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Bought for", ns.Money(-st.all.cost), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Deposits lost", ns.Money(-st.all.lost), 1, 0.82, 0, 1, 1, 1)
+      -- By the character that sold, once more than one has.
+      local named, chars = 0, {}
+      for char in pairs(st.all.byChar or {}) do
+        chars[#chars + 1] = char
+        if char ~= "" then named = named + 1 end
+      end
+      if named > 1 then
+        table.sort(chars)
+        tt:AddLine(" ")
+        tt:AddLine("By character (all time)", 1, 1, 1)
+        for _, char in ipairs(chars) do
+          local c = st.all.byChar[char]
+          tt:AddDoubleLine(("  %s (%d sold)"):format(char == "" and "before v0.1.27" or ns.CharLabel(char), c.sold),
+            Signed(c.profit), 0.8, 0.8, 0.8)
+        end
+      end
       tt:AddLine(" ")
       tt:AddDoubleLine(("Still holding (%d)"):format(st.heldCount), "cost " .. ns.Money(st.heldCost), 1, 0.82, 0, 1, 1, 1)
       local listed, pending = ns.Ledger.Owned()
