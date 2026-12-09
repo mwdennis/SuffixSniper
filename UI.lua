@@ -741,8 +741,12 @@ local function BottomTabs(ah, includeSelf)
     if math.abs(top - refTop) > tolerance or left < ahLeft - 20 or left > ahRight + 300 then return nil end
     local height = f:GetHeight()
     if isSecret(height) or not height or math.abs(height * scale - refHeight) > tolerance * 2 then return nil end
+    -- A real tab has a word for a label and can be seen: Waylaid shows an invisible "+"
+    -- button in the row while its tab is selected, which isn't one.
     local text = f.GetText and f:GetText()
-    if isSecret(text) or type(text) ~= "string" or not text:match("%S") then return nil end
+    if isSecret(text) or type(text) ~= "string" or not text:match("%a") then return nil end
+    local alpha = f.GetEffectiveAlpha and f:GetEffectiveAlpha()
+    if alpha and not isSecret(alpha) and alpha < 0.05 then return nil end
     return left
   end
 
@@ -976,11 +980,19 @@ function UI.ResetTabOrder()
   rowOrder, rowOrderPartial = nil, false
 end
 
+--- A tab we lay out: shown, with a word for a label (not Waylaid's "+" button).
+local function IsRowTab(t)
+  if not t:IsShown() then return false end
+  if t == tab then return true end
+  local text = t.GetText and t:GetText()
+  return type(text) == "string" and not (issecretvalue and issecretvalue(text)) and text:match("%a") ~= nil
+end
+
 local function Layout()
   local ah = AuctionHouseFrame
   local order = {}
   for _, t in ipairs(rowOrder) do
-    if t:IsShown() then order[#order + 1] = t end
+    if IsRowTab(t) then order[#order + 1] = t end
   end
   local n = #order
   if n < 2 then return end
@@ -1034,9 +1046,11 @@ end
 local function RowIntact()
   if not rowOrder then return true end
   local prevRight
-  for i, t in ipairs(rowOrder) do
-    if t:IsShown() then
-      if i > 1 and t:GetNumPoints() ~= 1 then return false end
+  local first = true
+  for _, t in ipairs(rowOrder) do
+    if IsRowTab(t) then
+      if not first and t:GetNumPoints() ~= 1 then return false end
+      first = false
       if applied[t] and math.abs(t:GetWidth() - applied[t]) > 1 then return false end
       local l, r = ScreenLeft(t), ScreenRight(t)
       if prevRight and l and l < prevRight - 25 * t:GetEffectiveScale() then return false end
