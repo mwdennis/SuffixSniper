@@ -409,6 +409,37 @@ describe("break-even floor", function()
   end)
 end)
 
+describe("CutLosses", function()
+  -- Lists at 1g 82s, 13s deposit, worth 1g to a vendor, sells 29% of the time.
+  local base = { price = 18200, cut = 0.05, deposit = 1300, liquidation = 10000, rate = 0.29, trust = 10 }
+  local function With(t)
+    local o = {}
+    for k, v in pairs(base) do o[k] = v end
+    for k, v in pairs(t) do o[k] = v end
+    return o
+  end
+  it("keeps listing while it's likely enough to sell", function()
+    local r = Logic.CutLosses(With({ expiries = 0, position = 1 }))
+    assert.are.equal("keep", r.best)
+    assert.are.equal(10, r.more) -- 10 more expiries before vendoring wins
+  end)
+  it("cuts losses after many expiries", function()
+    assert.are.equal("liquidate", Logic.CutLosses(With({ expiries = 10, position = 1 })).best)
+  end)
+  it("flags extra copies sooner", function()
+    assert.are.equal("keep", Logic.CutLosses(With({ expiries = 2, position = 1 })).best)
+    assert.are.equal("liquidate", Logic.CutLosses(With({ expiries = 2, position = 3 })).best)
+  end)
+  it("suggests selling below break-even when that beats holding and vendoring", function()
+    -- Break-even holds you at 1g 82s behind a cheap listing (4th in line); 1g 60s is first.
+    local r = Logic.CutLosses(With({ expiries = 3, position = 4, market = 16000 }))
+    assert.are.equal("below", r.best)
+  end)
+  it("needs a sale rate", function()
+    assert.is_nil(Logic.CutLosses(With({ rate = false })))
+  end)
+end)
+
 describe("LowestOther", function()
   it("finds the cheapest listing other than this one", function()
     assert.are.equal(140000, Logic.LowestOther({ 120000, 140000, 140000 }, 120000))

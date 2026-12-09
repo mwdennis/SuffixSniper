@@ -423,6 +423,53 @@ function Logic.LedgerStats(purchases, sales, lost, since)
   return totals, holdingCount, holdingCost, byName, avgCost
 end
 
+--- Keep relisting a held item, sell it below break-even, or vendor / disenchant it?
+--- Looks forward only: what you paid is spent either way. o:
+---   price        what you'd list at now (competition, markup, break-even floor)
+---   market       what you'd list at without the floor (nil if the same)
+---   cut          AH cut (0.05)
+---   deposit      deposit per listing (lost each time it expires)
+---   liquidation  better of vendor price and disenchant value
+---   rate         TSM sale rate (share of listings that sell)
+---   trust        how many listings TSM's rate counts as (evidence weight)
+---   expiries     times this copy has expired so far
+---   position     place in the queue of listings at or below your price (1 = first)
+--- Expected net from listing at p with chance c per listing: p * (1 - cut) less the
+--- deposits lost before it sells, deposit * (1/c - 1). Each expiry lowers c:
+--- trust * rate / (trust + expiries), split by queue position.
+--- Returns { keep, below, liquidation, chance, best = "keep" | "below" | "liquidate",
+--- more = further expiries before liquidating wins (when keeping is best) }, or nil.
+function Logic.CutLosses(o)
+  if not o.price or not o.rate or o.rate <= 0 or not o.liquidation then return nil end
+  local trust, cut, deposit = o.trust or 10, o.cut or 0.05, o.deposit or 0
+  local function Chance(extra, position)
+    return trust * o.rate / (trust + (o.expiries or 0) + extra) / math.max(1, position or 1)
+  end
+  local function Net(p, c)
+    if c <= 0 then return -math.huge end
+    return p * (1 - cut) - deposit * (1 / math.min(c, 1) - 1)
+  end
+  local chance = Chance(0, o.position)
+  local out = { liquidation = o.liquidation, chance = math.min(chance, 1), keep = Net(o.price, chance) }
+  if o.market and o.market < o.price then
+    out.below = Net(o.market, Chance(0, 1)) -- under everyone: first in line
+    out.belowChance = math.min(Chance(0, 1), 1)
+  end
+  out.best = "keep"
+  local bestNet = out.keep
+  if out.below and out.below > bestNet then out.best, bestNet = "below", out.below end
+  if o.liquidation >= bestNet then out.best = "liquidate" end
+  if out.best == "keep" then
+    for extra = 1, 99 do
+      if Net(o.price, Chance(extra, o.position)) <= o.liquidation then
+        out.more = extra
+        break
+      end
+    end
+  end
+  return out
+end
+
 --- Lowest price that gets back what you paid after the AH cut.
 function Logic.BreakEven(cost, ahCut)
   if not cost or cost <= 0 then return nil end

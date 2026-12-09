@@ -27,6 +27,7 @@ local DEFAULTS = {
   autoPrice = true,           -- set Auctionator's Selling tab price to the "list at" price
   markup = 0.25,              -- Selling tab: up to this much above value when nobody's cheaper
   maxQty = 3,                 -- buy up to this many of one suffix when clearing cheap listings pays
+  trust = 10,                 -- cut-your-losses advice: listings' worth of evidence in TSM's sale rate
   autoPremiumRatio = 1.5,     -- suffix counts as premium if it sells for 1.5x the item's other suffixes
   premiumOnly = true,         -- only show premium suffixes
   qualities = { [2] = true }, -- 2 = uncommon (green), 3 = rare (blue)
@@ -171,7 +172,7 @@ local function ShowHelp()
     "Value: |cffffffff/ssn mode <blend, history, model or conservative>|r (now " .. s.priceMode .. "), |cffffffff/ssn source <TSM price>|r (now " .. s.tsmBaseSource .. "), |cffffffff/ssn days <n>|r (now " .. s.minHistoryDays .. "), |cffffffff/ssn blenddays <n>|r (0 = always average history with the TSM model, now " .. s.blendDays .. "), |cffffffff/ssn guard <ratio>|r (distrust history above this x the model, now " .. s.guardRatio .. ")",
     "Selling speed (TSM): |cffffffff/ssn salerate <%>|r (now " .. Pct(s.minSaleRate) .. "), |cffffffff/ssn minsold <per day>|r (now " .. s.minSoldPerDay .. "), |cffffffff/ssn duration <2, 8 or 24>|r (hours you list for, sets the deposit; now " .. s.listHours .. "h) - 0 turns a check off",
     "Suffixes: |cffffffff/ssn premium list, add <suffix> or remove <suffix>|r, |cffffffff/ssn premiums [suffix]|r (learned premiums), |cffffffff/ssn all|r (now " .. (s.premiumOnly and "premium only" or "all") .. "), |cffffffff/ssn blues|r (now " .. (s.qualities[3] and "on" or "off") .. ")",
-    "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. "), |cffffffff/ssn autoprice|r (Auctionator Selling tab price, now " .. (s.autoPrice and "on" or "off") .. "), |cffffffff/ssn markup <%>|r (up to this above value when nobody's cheaper, now " .. Pct(s.markup) .. "), |cffffffff/ssn maxqty <n>|r (buy up to this many of one suffix when buying out the cheap listings pays, now " .. s.maxQty .. ")",
+    "Reselling: |cffffffff/ssn undercut <gold>|r (now " .. ns.Money(s.undercut) .. "), |cffffffff/ssn tooltip|r (price advice on item tooltips, now " .. (s.tooltip and "on" or "off") .. "), |cffffffff/ssn autoprice|r (Auctionator Selling tab price, now " .. (s.autoPrice and "on" or "off") .. "), |cffffffff/ssn markup <%>|r (up to this above value when nobody's cheaper, now " .. Pct(s.markup) .. "), |cffffffff/ssn maxqty <n>|r (buy up to this many of one suffix when buying out the cheap listings pays, now " .. s.maxQty .. "), |cffffffff/ssn trust <n>|r (how many listings TSM's sale rate counts as when deciding to cut your losses; lower gives up sooner, now " .. s.trust .. ")",
     "Records: |cffffffff/ssn sales|r (recent sales), |cffffffff/ssn stats|r (purchases, sales, flips), |cffffffff/ssn sold [item] <gold>|r (record a sale made outside the AH; trades are recorded automatically), |cffffffff/ssn bought [item] <gold>|r and |cffffffff/ssn forget [item]|r (add a buy it missed, or remove one that didn't happen), |cffffffff/ssn unsold [item]|r (remove a sale recorded twice), |cffffffff/ssn ledger|r (buys and auctions that don't match)",
     "Other: |cffffffff/ssn analyze|r, |cffffffff/ssn debug|r, |cffffffff/ssn resettabs|r, |cffffffff/ssn resethistory|r",
   }) do ns.Print(l) end
@@ -266,6 +267,11 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     if not n or n < 0 then return ns.Print("Give a ratio, e.g. /ssn guard 2.5 (0 = off)") end
     s.guardRatio = n
     ns.Print(n > 0 and ("History more than %.1fx the TSM model will be distrusted"):format(n) or "History guard off")
+  elseif cmd == "trust" then
+    local n = tonumber(rest)
+    if not n or n < 1 then return ns.Print("Give a number of listings, e.g. /ssn trust 10 (lower = gives up sooner)") end
+    s.trust = n
+    ns.Print("TSM's sale rate now counts as", n, "listings of evidence for cut-your-losses advice")
   elseif cmd == "maxqty" then
     local n = tonumber(rest)
     if not n or n < 1 or n ~= math.floor(n) then return ns.Print("Give a whole number, e.g. /ssn maxqty 3 (1 = one at a time)") end
