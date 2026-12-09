@@ -425,6 +425,8 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("Today", Signed(st.today.profit), 1, 1, 1)
       tt:AddDoubleLine("Last 7 days", Signed(st.week.profit), 1, 1, 1)
       tt:AddDoubleLine(("All time (%d sold)"):format(st.all.sold), Signed(st.all.profit), 1, 1, 1)
+      tt:AddDoubleLine(("Average per day (%d day%s)"):format(st.days, st.days == 1 and "" or "s"),
+        Signed(math.floor(st.all.profit / st.days + 0.5)), 1, 1, 1)
       tt:AddLine(" ")
       tt:AddDoubleLine("Sales", ns.Money(st.all.gross), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)

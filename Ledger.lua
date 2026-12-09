@@ -348,8 +348,19 @@ function Ledger.Stats()
   local midnight = now - (t.hour * 3600 + t.min * 60 + t.sec)
   local totals, heldCount, heldCost, heldByName, avgCost =
     Logic.LedgerStats(list, counted, lost, { midnight, now - 7 * 86400, 0 })
+  -- Days you've been at it: calendar days from your first Suffix Sniper buy to today.
+  local first
+  for _, p in ipairs(purchases) do
+    if p.time and (not first or p.time < first) then first = p.time end
+  end
+  local days = 1
+  if first then
+    local f = date("*t", first)
+    local firstMidnight = first - (f.hour * 3600 + f.min * 60 + f.sec)
+    days = math.max(1, math.floor((midnight - firstMidnight) / 86400 + 0.5) + 1)
+  end
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
-    heldByName = heldByName, avgCost = avgCost }
+    heldByName = heldByName, avgCost = avgCost, days = days }
   cacheKey = key
   return cached
 end
