@@ -249,6 +249,41 @@ function Ledger.Owned()
   return listed, pending, times
 end
 
+--- Worst case for what you hold: what it would fetch sold to a vendor, disenchanted (at
+--- TSM's disenchant value), and taking the better of the two for each item. missing:
+--- items whose prices aren't known yet (item info still loading, or no TSM).
+local liqCache, liqKey
+function Ledger.Liquidation()
+  local st = Ledger.Stats()
+  if not st then return nil end
+  local key = st.heldCount .. "|" .. st.heldCost
+  if liqCache and liqKey == key and liqCache.missing == 0 then return liqCache end
+  -- A link for each item name: from its purchases, else your listings.
+  local links = {}
+  for _, p in ipairs(ns.db.purchases or {}) do
+    local name = p.name or Logic.NameFromLink(p.link)
+    if name and p.link and not links[name] then links[name] = p.link end
+  end
+  local owned = select(1, Ledger.Owned())
+  for _, a in ipairs(owned.items or {}) do
+    if a.name and a.link and not links[a.name] then links[a.name] = a.link end
+  end
+  local out = { vendor = 0, disenchant = 0, best = 0, missing = 0, deKnown = 0 }
+  for name, n in pairs(st.heldByName) do
+    local itemID = links[name] and Logic.ItemIDFromLink(links[name])
+    local vendor = itemID and select(11, GetItemInfo(itemID))
+    local de = itemID and ns.Pricing.TSMPrice("Destroy", "i:" .. itemID)
+    if not vendor then out.missing = out.missing + n end
+    if de then out.deKnown = out.deKnown + n end
+    vendor, de = vendor or 0, de or 0
+    out.vendor = out.vendor + vendor * n
+    out.disenchant = out.disenchant + de * n
+    out.best = out.best + math.max(vendor, de) * n
+  end
+  liqCache, liqKey = out, key
+  return out
+end
+
 --- The average you paid for the ones of this item you hold (unsold Suffix Sniper buys),
 --- and how many that is; nil if you hold none.
 function Ledger.CostOf(name)
