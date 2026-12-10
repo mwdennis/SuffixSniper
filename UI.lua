@@ -257,9 +257,20 @@ end
 local function MakeGoldBox(parent, height)
   local src = MoneyBorder()
   local regions = src and { src:GetRegions() } or {}
+  -- Only the border itself: the gold display also has a decorative bracket that sticks out
+  -- past its edge, which repeated on every box looks like clutter.
   local textures = {}
+  local sl, sr, st, sb = src:GetLeft(), src:GetRight(), src:GetTop(), src:GetBottom()
+  UI.debug.goldPieces = {}
   for _, r in ipairs(regions) do
-    if r.IsObjectType and r:IsObjectType("Texture") then textures[#textures + 1] = r end
+    if r.IsObjectType and r:IsObjectType("Texture") then
+      local ok, l, rr, t, b = pcall(function() return r:GetLeft(), r:GetRight(), r:GetTop(), r:GetBottom() end)
+      local outside = ok and l and sl and (l < sl - 2 or rr > sr + 2 or t > st + 2 or b < sb - 2)
+      local atlas = r.GetAtlas and r:GetAtlas()
+      table.insert(UI.debug.goldPieces, ("%s %dx%d%s"):format(atlas or tostring(r:GetTexture() or "?"),
+        r:GetWidth() + 0.5, r:GetHeight() + 0.5, outside and " (left out)" or ""))
+      if not outside then textures[#textures + 1] = r end
+    end
   end
   if #textures == 0 then return MakeBox(parent, height) end
   local b = CreateFrame("Button", nil, parent)
@@ -1274,6 +1285,7 @@ function UI.Debug()
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
     ns.Print("Tabs found in the row:", UI.debug.row or "?")
     ns.Print("Row fit:", UI.debug.fit or "not checked")
+    if UI.debug.goldPieces then ns.Print("Box border pieces:", table.concat(UI.debug.goldPieces, "; ")) end
     ns.Print(("Tab anchors: %d, repairs this session: %d"):format(tab:GetNumPoints(), UI.debug.repairs or 0))
   end
   ns.Print("Panel:", frame and "created" or "not created")
