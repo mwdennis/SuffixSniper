@@ -425,8 +425,13 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("Today", Signed(st.today.profit), 1, 1, 1)
       tt:AddDoubleLine("Last 7 days", Signed(st.week.profit), 1, 1, 1)
       tt:AddDoubleLine(("All time (%d sold)"):format(st.all.sold), Signed(st.all.profit), 1, 1, 1)
-      tt:AddDoubleLine(("Average per day (%d day%s)"):format(st.days, st.days == 1 and "" or "s"),
-        Signed(math.floor(st.all.profit / st.days + 0.5)), 1, 1, 1)
+      -- Over the last 7 days once there are 7 to go on; before that, all time.
+      if st.days >= 7 then
+        tt:AddDoubleLine("Average per day (last 7 days)", Signed(math.floor(st.week.profit / 7 + 0.5)), 1, 1, 1)
+      else
+        tt:AddDoubleLine(("Average per day (%d day%s)"):format(st.days, st.days == 1 and "" or "s"),
+          Signed(math.floor(st.all.profit / st.days + 0.5)), 1, 1, 1)
+      end
       tt:AddLine(" ")
       tt:AddDoubleLine("Sales", ns.Money(st.all.gross), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
@@ -483,7 +488,7 @@ local FOOTER_BOXES = {
       if pending.count > 0 then
         tt:AddLine(("Not yet counted: %d sold with the gold on its way (see Pending)."):format(pending.count), 0.7, 0.7, 0.7, true)
       end
-      tt:AddLine("A sale counts once its gold reaches your mailbox. Deposits are tracked from v0.1.22 on.", 0.7, 0.7, 0.7, true)
+      tt:AddLine("A sale counts once its gold reaches your mailbox.", 0.7, 0.7, 0.7, true)
     end },
 }
 
