@@ -689,8 +689,8 @@ local function CreateMainFrame()
     edge:SetHorizTile(true)
     edge:SetPoint("BOTTOMLEFT", footerBar, "TOPLEFT", -2, 1)
     if okCorner then
-      corner:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, -2)
-      edge:SetPoint("BOTTOMRIGHT", corner, "BOTTOMLEFT", 0, 3)
+      corner:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, 1)
+      edge:SetPoint("BOTTOMRIGHT", corner, "BOTTOMLEFT", 0, 0)
     else
       corner:Hide()
       edge:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, 1)
