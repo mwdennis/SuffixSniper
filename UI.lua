@@ -69,6 +69,12 @@ UI.SortDeals = SortDeals
 -- Short notes for the list; long = true for the row tooltip's full version.
 local function NoteFor(d, long)
   local parts = {}
+  if (d.held or 0) > 0 then
+    local room = (ns.settings.maxHeld or 0) > 0 and (ns.settings.maxHeld - d.held) or nil
+    parts[#parts + 1] = long
+      and ("|cff40c0ffyou already hold %d%s|r"):format(d.held, room and (" (room for %d more under your limit of %d)"):format(room, ns.settings.maxHeld) or "")
+      or ("|cff40c0ffhave %d|r"):format(d.held)
+  end
   if (d.soldCount or 0) > 0 then
     local sale = d.lastSale
     parts[#parts + 1] = long and sale
@@ -528,6 +534,13 @@ local SETTING_BOXES = {
       local n = ns.settings.minSoldPerDay
       return "Min sold: " .. (n > 0 and (n .. "/day") or "off")
     end, "/ssn minsold <per day> (0 = off): sold per day region-wide (TSM)", col = 5, row = 2 },
+  { function()
+      local n = ns.settings.maxHeld or 0
+      return "Max listing: " .. (n > 0 and n or "off")
+    end, "/ssn maxlist <n> (0 = no limit): most of one exact item to hold, listed or in bags."
+    .. " Items you already hold that many of are skipped, and buying a set stops at the limit.", col = 6, row = 1 },
+  { function() return "Max buy qty: " .. ns.settings.maxQty end,
+    "/ssn maxqty <n>: most of one item to buy at once when buying out the cheapest listings", col = 6, row = 2 },
 }
 
 local function CreateMainFrame()

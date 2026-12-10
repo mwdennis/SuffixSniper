@@ -422,6 +422,12 @@ function Ledger.Liquidation()
   return out
 end
 
+--- How many of this exact item (name with suffix) you hold: unsold Suffix Sniper buys.
+function Ledger.HeldCount(name)
+  local st = Ledger.Stats()
+  return st and name and st.heldByName[name] or 0
+end
+
 --- The average you paid for the ones of this item you hold (unsold Suffix Sniper buys),
 --- and how many that is; nil if you hold none.
 function Ledger.CostOf(name)
