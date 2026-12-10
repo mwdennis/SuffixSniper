@@ -254,7 +254,7 @@ local function MoneyBorder()
   local ah = AuctionHouseFrame
   return ah and (ah.MoneyFrameBorder or ah.MoneyFrameInset)
 end
-local function MakeGoldBox(parent, height)
+local function MakeGoldBox(parent, height, noFill)
   local src = MoneyBorder()
   local regions = src and { src:GetRegions() } or {}
   -- Only the border itself: the gold display also has a decorative bracket that sticks out
@@ -279,6 +279,7 @@ local function MakeGoldBox(parent, height)
   fill:SetPoint("TOPLEFT", 2, -2)
   fill:SetPoint("BOTTOMRIGHT", -2, 2)
   fill:SetColorTexture(0, 0, 0, 0.55)
+  if noFill then fill:Hide() end
   local copies = {}
   for _, r in ipairs(textures) do
     local layer, sub = r:GetDrawLayer()
@@ -706,6 +707,12 @@ local function CreateMainFrame()
     footerBar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
   end
   money = moneyInset
+  -- The gold display's thin gold edge around the strip too (placed in Refresh, the same
+  -- distance in from the inset's edges as the gold display's own).
+  local goldEdge = MakeGoldBox(footerBar, barHeight, true)
+  goldEdge:EnableMouse(false)
+  goldEdge:SetAllPoints(footerBar)
+  frame.footerEdge = goldEdge
   frame.footerBar, frame.footerMoney = footerBar, money
   -- The font the gold amount is written in (its first text found), for the readouts.
   local goldFont
@@ -1412,6 +1419,22 @@ function UI.Refresh()
   local bar, money = frame.footerBar, frame.footerMoney
   if bar and money and money:GetRight() and frame:GetRight() then
     bar:SetWidth(math.max(50, frame:GetRight() - money:GetRight() - 6))
+    -- Gold edge: inset from the bar as the gold display's edge is from its inset.
+    local edge, border = frame.footerEdge, AuctionHouseFrame and AuctionHouseFrame.MoneyFrameBorder
+    if edge and border and border:GetLeft() and money:GetLeft() then
+      edge:ClearAllPoints()
+      edge:SetPoint("TOPLEFT", bar, "TOPLEFT", border:GetLeft() - money:GetLeft(), border:GetTop() - money:GetTop())
+      edge:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -(money:GetRight() - border:GetRight()),
+        border:GetBottom() - money:GetBottom())
+    end
+    -- Readouts centred in the bar.
+    local total = 0
+    for _, box in ipairs(frame.footer) do total = total + box:GetWidth() end
+    local first = frame.footer[1]
+    if first then
+      first:ClearAllPoints()
+      first:SetPoint("LEFT", bar, "LEFT", math.max(6, (bar:GetWidth() - total) / 2), 0)
+    end
   end
   -- Sort arrow on the sorted column only (name/price/note sort by Under %).
   local shownKey = sortKey
