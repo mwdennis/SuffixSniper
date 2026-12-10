@@ -680,8 +680,8 @@ local function CreateMainFrame()
   -- A recessed inset like the gold display's own (MoneyFrameInset): same template, same
   -- background, its inner edges sloping down into it. It continues from the gold display.
   local moneyInset = ah.MoneyFrameInset or money
-  local okInset, footerBar = pcall(CreateFrame, "Frame", nil, frame, "InsetFrameTemplate")
-  if not okInset or not footerBar then footerBar = CreateFrame("Frame", nil, frame) end
+  local okFooter, footerBar = pcall(CreateFrame, "Frame", nil, frame, "InsetFrameTemplate")
+  if not okFooter or not footerBar then footerBar = CreateFrame("Frame", nil, frame) end
   if moneyInset then
     footerBar:SetPoint("TOPLEFT", moneyInset, "TOPRIGHT", 0, 0)
     footerBar:SetPoint("BOTTOMLEFT", moneyInset, "BOTTOMRIGHT", 0, 0)
