@@ -61,7 +61,9 @@ end
 
 -- Cut your losses? For a Suffix Sniper buy you still hold: relisting vs selling below
 -- break-even vs vendoring / disenchanting, per copy (see Logic.CutLosses).
-local function AddCutLosses(tooltip, advice)
+--- The cut-your-losses verdict for a held Suffix Sniper buy (see Logic.CutLosses): for the
+--- tooltip and the bag icons. nil if it doesn't apply.
+local function CutLossesVerdict(advice)
   local name, itemID = advice.name, advice.itemID
   if not ns.Ledger or not itemID or not advice.value then return end
   local cost, held = ns.Ledger.CostOf(name)
@@ -113,7 +115,17 @@ local function AddCutLosses(tooltip, advice)
   for i = 1, held do
     if For(i).best == "liquidate" then cutCount = cutCount + 1 end
   end
+  return { first = first, last = last, cutCount = cutCount, held = held, how = how, liquidation = liquidation,
+    price = price, unfloored = unfloored, cost = cost, expired = expired }
+end
 
+
+local function AddCutLosses(tooltip, advice)
+  local v = CutLossesVerdict(advice)
+  if not v then return end
+  local first, last, cutCount, held, how = v.first, v.last, v.cutCount, v.held, v.how
+  local liquidation, price, unfloored, cost, expired = v.liquidation, v.price, v.unfloored, v.cost, v.expired
+  local s = ns.settings
   local function Explain(r)
     tooltip:AddLine(("    A %dh listing sells about %d%% of the time%s. Expected to net %s listed at %s, vs %s to %s."):format(
       s.listHours, r.chance * 100 + 0.5, expired > 0 and (" (after %d expired)"):format(expired) or "",
@@ -138,6 +150,21 @@ local function AddCutLosses(tooltip, advice)
       0.7, 0.7, 0.7, true)
   end
 end
+
+--- For the bag icons: how many copies of this item to vendor / disenchant, and which.
+--- Cached briefly, since every bag slot asks.
+local verdictCache = {}
+function ns.CutLossesFor(link)
+  local name = link and Logic.NameFromLink(link)
+  if not name or not ns.Ledger or not ns.Ledger.CostOf(name) then return nil end
+  local hit = verdictCache[name]
+  if hit and GetTime() - hit.at < 10 then return hit.v end
+  local ok, advice = pcall(ns.Advice, link)
+  local v = ok and advice and CutLossesVerdict(advice) or nil
+  verdictCache[name] = { at = GetTime(), v = v }
+  return v
+end
+function ns.ClearCutLossesCache() verdictCache = {} end
 
 local function AddAdvice(tooltip, link)
   if not ns.db or not ns.settings.tooltip or type(link) ~= "string" then return end
