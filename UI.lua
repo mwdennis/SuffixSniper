@@ -672,17 +672,34 @@ local function CreateMainFrame()
   frame.empty:SetText("No deals yet.\nRun a full scan here or with Auctionator; results show up automatically.\nType /ssn help for settings.")
 
   -- Listed / pending / profit for Suffix Sniper buys, beside the AH's gold display.
+  -- They sit in one long bevelled bar running from the gold display's bracket to the right
+  -- edge, like the bar the AH's own tabs show there.
   frame.footer = {}
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
+  local barHeight = money and money:GetHeight() > 0 and money:GetHeight() or 22
+  local bar = MakeGoldBox(frame, barHeight)
+  bar:EnableMouse(false)
+  if money then
+    bar:SetPoint("LEFT", money, "RIGHT", 2, 0)
+  else
+    bar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+  end
+  frame.footerBar, frame.footerMoney = bar, money
   local prevBox
   for i, def in ipairs(FOOTER_BOXES) do
-    local box = MakeGoldBox(frame, money and money:GetHeight() > 0 and money:GetHeight() or 22)
+    local box = CreateFrame("Button", nil, bar)
+    box:SetHeight(barHeight)
+    box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    box.text:SetPoint("CENTER")
     if prevBox then
-      box:SetPoint("LEFT", prevBox, "RIGHT", 4, 0)
-    elseif money then
-      box:SetPoint("LEFT", money, "RIGHT", 6, 0)
+      box:SetPoint("LEFT", prevBox, "RIGHT", 0, 0)
+      -- A faint divider between readouts.
+      local line = box:CreateTexture(nil, "ARTWORK")
+      line:SetColorTexture(0.55, 0.45, 0.26, 0.6)
+      line:SetSize(1, barHeight - 8)
+      line:SetPoint("LEFT", box, "LEFT", 0, 0)
     else
-      box:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+      box:SetPoint("LEFT", bar, "LEFT", 6, 0)
     end
     box.getText = def.text
     box:SetScript("OnEnter", function(self)
@@ -1321,7 +1338,12 @@ function UI.Refresh()
   for _, box in ipairs(frame.settingBoxes) do box:SetWidth(colWidth[box.col]) end
   for _, box in ipairs(frame.footer) do
     box.text:SetText(box.getText())
-    box:SetWidth(box.text:GetStringWidth() + 18)
+    box:SetWidth(box.text:GetStringWidth() + 24)
+  end
+  -- The bar runs to the right edge of the panel.
+  local bar, money = frame.footerBar, frame.footerMoney
+  if bar and money and money:GetRight() and frame:GetRight() then
+    bar:SetWidth(math.max(50, frame:GetRight() - money:GetRight() - 6))
   end
   -- Sort arrow on the sorted column only (name/price/note sort by Under %).
   local shownKey = sortKey
