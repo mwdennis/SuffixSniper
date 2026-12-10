@@ -213,7 +213,8 @@ local function Evaluate(batch, record, label)
         premium, why = true, "learned"
       end
       -- How many of this exact item you already hold (unsold Suffix Sniper buys): at the
-      -- max listings limit it's skipped, below it buying stops at the limit.
+      -- max listings limit it's skipped. Below it, a set can still be bought whole (clearing
+      -- the cheap listings is the point), even if that takes you past the limit.
       local held = ns.Ledger and ns.Ledger.HeldCount(entries[1].name) or 0
       local room = (s.maxHeld or 0) > 0 and (s.maxHeld - held) or math.huge
       local wanted = value and (premium or not s.premiumOnly)
@@ -258,7 +259,7 @@ local function Evaluate(batch, record, label)
         end
         if allSingles then
           table.sort(entries, function(x, y) return x.buyout < y.buyout end)
-          local plan = Logic.BuyPlan(prices, value, base, s, relistCost, math.min(s.maxQty, room))
+          local plan = Logic.BuyPlan(prices, value, base, s, relistCost, s.maxQty)
           if plan then
             local e = entries[1]
             AddDeal(e, {

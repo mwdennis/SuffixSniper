@@ -538,7 +538,7 @@ local SETTING_BOXES = {
       local n = ns.settings.maxHeld or 0
       return "Max listing: " .. (n > 0 and n or "off")
     end, "/ssn maxlist <n> (0 = no limit): most of one exact item to hold, listed or in bags."
-    .. " Items you already hold that many of are skipped, and buying a set stops at the limit.", col = 6, row = 1 },
+    .. " Items you already hold that many of are skipped. A set of cheap listings is still bought whole.", col = 6, row = 1 },
   { function() return "Max buy qty: " .. ns.settings.maxQty end,
     "/ssn maxqty <n>: most of one item to buy at once when buying out the cheapest listings", col = 6, row = 2 },
 }
