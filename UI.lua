@@ -1307,6 +1307,37 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
   wasOnScreen = false
 end)
 
+--- Lists the textures drawn in the strip right of the gold display (run it on a native
+--- tab such as Sell), so the Sniper tab's bottom bar can copy them.
+function UI.DebugBar()
+  local ah = AuctionHouseFrame
+  local money = MoneyBorder()
+  if not ah or not money or not money:GetRight() then return ns.Print("Open the auction house first.") end
+  local left, top, bottom = money:GetRight() - 20, money:GetTop() + 12, money:GetBottom() - 4
+  local seen, lines = {}, {}
+  local function Scan(f, depth)
+    if depth > 8 or seen[f] then return end
+    seen[f] = true
+    if f.IsVisible and f:IsVisible() and f ~= frame then
+      for _, r in ipairs({ f:GetRegions() }) do
+        if r.IsObjectType and r:IsObjectType("Texture") and r:IsVisible() then
+          local l, rt, t, b = r:GetLeft(), r:GetRight(), r:GetTop(), r:GetBottom()
+          if l and rt and t and b and rt > left and t <= top and b >= bottom and t - b < 40 then
+            local atlas = r:GetAtlas()
+            lines[#lines + 1] = ("%s | %s | %dx%d at %d,%d | layer %s"):format(f:GetDebugName() or "?",
+              atlas or tostring(r:GetTexture() or "?"), rt - l + 0.5, t - b + 0.5, l - money:GetRight() + 0.5,
+              t - money:GetTop() + 0.5, (r:GetDrawLayer()))
+          end
+        end
+      end
+      for _, c in ipairs({ f:GetChildren() }) do pcall(Scan, c, depth + 1) end
+    end
+  end
+  pcall(Scan, ah, 0)
+  ns.Print(("%d textures in the bottom strip:"):format(#lines))
+  for _, l in ipairs(lines) do ns.Print("  " .. l) end
+end
+
 function UI.Debug()
   local ah = AuctionHouseFrame
   ns.Print("AuctionHouseFrame:", ah and (ah:IsShown() and "open" or "closed") or "missing")
