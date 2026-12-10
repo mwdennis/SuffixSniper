@@ -145,7 +145,11 @@ end)
 --     back, so it's unsold again)
 --   within a few seconds of a Disenchant cast succeeding: disenchanted, valued at the TSM
 --     market value of the materials looted (or TSM's disenchant value if no loot is seen)
-local merchantOpen, bagCounts, moneyBefore, vendoredHere = false, nil, 0, {}
+local merchantOpen, bagCounts, vendoredHere = false, nil, {}
+-- When your gold last went up. Compared with the moment the item left your bags rather than
+-- with your gold on arrival: repairing (an addon may do it the moment the merchant opens)
+-- can leave you with less gold than you came with even after selling.
+local lastMoney, moneyUpAt = 0, 0
 local DISENCHANT = 13262
 local disenchant -- { time, names = {}, value } while one is being worked out
 
@@ -209,7 +213,12 @@ ns.On("PLAYER_LOGIN", function() C_Timer.After(3, function() bagCounts, bagLinks
 ns.On("MERCHANT_SHOW", function()
   merchantOpen, vendoredHere = true, {}
   bagCounts, bagLinks = CountBags()
-  moneyBefore = GetMoney()
+  lastMoney = GetMoney()
+end)
+ns.On("PLAYER_MONEY", function()
+  local money = GetMoney()
+  if money > lastMoney then moneyUpAt = GetTime() end
+  lastMoney = money
 end)
 ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)
 
@@ -244,18 +253,25 @@ ns.On("BAG_UPDATE_DELAYED", function()
   bagCounts = now
   for name, link in pairs(links) do bagLinks[name] = link end
   if not before then return end
-  local money = GetMoney()
+  local goneAt = GetTime()
 
   for name, had in pairs(before) do
     local gone = had - (now[name] or 0)
     if gone > 0 then
       local price = VendorPrice(LinkFor(name))
-      if merchantOpen and money > moneyBefore and price then
-        for _ = 1, gone do
-          ns.Sales.AddDirect(name, price, "vendor")
-          vendoredHere[name] = (vendoredHere[name] or 0) + 1
+      if merchantOpen and price then
+        -- Sold if your gold goes up around now (the gold and the bags can update in either
+        -- order, so look again a moment later).
+        local function Record()
+          if math.abs(moneyUpAt - goneAt) > 3 then return false end
+          for _ = 1, gone do
+            ns.Sales.AddDirect(name, price, "vendor")
+            vendoredHere[name] = (vendoredHere[name] or 0) + 1
+          end
+          ns.Print(("Recorded vendoring %s for %s."):format(name, ns.Money(price * gone)))
+          return true
         end
-        ns.Print(("Recorded vendoring %s for %s."):format(name, ns.Money(price * gone)))
+        if not Record() then C_Timer.After(1, Record) end
       elseif disenchant and GetTime() - disenchant.time < 6 then
         for _ = 1, gone do table.insert(disenchant.names, name) end
         if disenchant.value then FinishDisenchant() end
@@ -272,7 +288,6 @@ ns.On("BAG_UPDATE_DELAYED", function()
         ns.Print(("Bought back %s: no longer counted as vendored."):format(name))
       end
     end
-    moneyBefore = money
   end
 end)
 
