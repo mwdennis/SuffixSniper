@@ -677,35 +677,35 @@ local function CreateMainFrame()
   frame.footer = {}
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
   local barHeight = money and money:GetHeight() > 0 and money:GetHeight() or 22
-  -- No border of its own: on the AH's tabs that strip is just the panel's dark background,
-  -- topped by the inner bottom edge of the panel above (as the Sell tab draws it).
-  local footerBar = CreateFrame("Frame", nil, frame)
-  footerBar:SetHeight(barHeight)
-  local edge = footerBar:CreateTexture(nil, "BORDER")
-  local corner = footerBar:CreateTexture(nil, "BORDER")
-  local okEdge = pcall(edge.SetAtlas, edge, "_UI-Frame-InnerBotTile", true)
-  local okCorner = pcall(corner.SetAtlas, corner, "UI-Frame-InnerBotRight", true)
-  if okEdge then
-    edge:SetHorizTile(true)
-    edge:SetPoint("BOTTOMLEFT", footerBar, "TOPLEFT", -2, 1)
-    if okCorner then
-      corner:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, 1)
-      edge:SetPoint("BOTTOMRIGHT", corner, "BOTTOMLEFT", 0, 0)
-    else
-      corner:Hide()
-      edge:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, 1)
+  -- A recessed inset like the gold display's own (MoneyFrameInset): same template, same
+  -- background, its inner edges sloping down into it. It continues from the gold display.
+  local moneyInset = ah.MoneyFrameInset or money
+  local okInset, footerBar = pcall(CreateFrame, "Frame", nil, frame, "InsetFrameTemplate")
+  if not okInset or not footerBar then footerBar = CreateFrame("Frame", nil, frame) end
+  if moneyInset then
+    footerBar:SetPoint("TOPLEFT", moneyInset, "TOPRIGHT", 0, 0)
+    footerBar:SetPoint("BOTTOMLEFT", moneyInset, "BOTTOMRIGHT", 0, 0)
+    -- Its background, copied from the gold display's inset.
+    for _, r in ipairs({ moneyInset:GetRegions() }) do
+      if r.IsObjectType and r:IsObjectType("Texture") and r:GetDrawLayer() == "BACKGROUND" then
+        pcall(function()
+          local bg = footerBar:CreateTexture(nil, "BACKGROUND", nil, -1)
+          local atlas = r:GetAtlas()
+          if atlas then bg:SetAtlas(atlas) else bg:SetTexture(r:GetTexture()) bg:SetTexCoord(r:GetTexCoord()) end
+          bg:SetVertexColor(r:GetVertexColor())
+          bg:SetHorizTile(r:GetHorizTile())
+          bg:SetVertTile(r:GetVertTile())
+          bg:SetAllPoints(footerBar)
+          if footerBar.Bg then footerBar.Bg:Hide() end
+        end)
+        break
+      end
     end
   else
-    edge:Hide()
-    corner:Hide()
-  end
-  if money then
-    -- Exactly the gold display's height and line.
-    footerBar:SetPoint("TOPLEFT", money, "TOPRIGHT", 2, 0)
-    footerBar:SetPoint("BOTTOMLEFT", money, "BOTTOMRIGHT", 2, 0)
-  else
+    footerBar:SetSize(300, barHeight)
     footerBar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
   end
+  money = moneyInset
   frame.footerBar, frame.footerMoney = footerBar, money
   -- The font the gold amount is written in (its first text found), for the readouts.
   local goldFont
@@ -719,12 +719,12 @@ local function CreateMainFrame()
     end
     for _, child in ipairs({ f:GetChildren() }) do FindFont(child, depth + 1) end
   end
-  if money then pcall(FindFont, money, 0) end
+  if ah.MoneyFrameBorder then pcall(FindFont, ah.MoneyFrameBorder, 0) end
   if not goldFont and ah.MoneyFrameInset then pcall(FindFont, ah.MoneyFrameInset, 0) end
   local prevBox
   for i, def in ipairs(FOOTER_BOXES) do
     local box = CreateFrame("Button", nil, footerBar)
-    box:SetHeight(barHeight)
+    box:SetHeight(moneyInset and moneyInset:GetHeight() > 0 and moneyInset:GetHeight() or barHeight)
     box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     if goldFont then box.text:SetFont(goldFont[1], goldFont[2], goldFont[3]) end
     box.text:SetPoint("CENTER")
