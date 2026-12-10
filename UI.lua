@@ -677,8 +677,28 @@ local function CreateMainFrame()
   frame.footer = {}
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
   local barHeight = money and money:GetHeight() > 0 and money:GetHeight() or 22
-  local footerBar = MakeGoldBox(frame, barHeight)
-  footerBar:EnableMouse(false)
+  -- No border of its own: on the AH's tabs that strip is just the panel's dark background,
+  -- topped by the inner bottom edge of the panel above (as the Sell tab draws it).
+  local footerBar = CreateFrame("Frame", nil, frame)
+  footerBar:SetHeight(barHeight)
+  local edge = footerBar:CreateTexture(nil, "BORDER")
+  local corner = footerBar:CreateTexture(nil, "BORDER")
+  local okEdge = pcall(edge.SetAtlas, edge, "_UI-Frame-InnerBotTile", true)
+  local okCorner = pcall(corner.SetAtlas, corner, "UI-Frame-InnerBotRight", true)
+  if okEdge then
+    edge:SetHorizTile(true)
+    edge:SetPoint("BOTTOMLEFT", footerBar, "TOPLEFT", -2, 1)
+    if okCorner then
+      corner:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, -2)
+      edge:SetPoint("BOTTOMRIGHT", corner, "BOTTOMLEFT", 0, 3)
+    else
+      corner:Hide()
+      edge:SetPoint("BOTTOMRIGHT", footerBar, "TOPRIGHT", 0, 1)
+    end
+  else
+    edge:Hide()
+    corner:Hide()
+  end
   if money then
     -- Exactly the gold display's height and line.
     footerBar:SetPoint("TOPLEFT", money, "TOPRIGHT", 2, 0)
