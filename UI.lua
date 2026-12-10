@@ -457,6 +457,16 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine(("Still holding (%d)"):format(st.heldCount), "cost " .. ns.Money(st.heldCost), 1, 0.82, 0, 1, 1, 1)
       local listed, pending = ns.Ledger.Owned()
       tt:AddDoubleLine("  listed", listed.count, 0.8, 0.8, 0.8, 1, 1, 1)
+      if listed.count > 0 then
+        -- Deposits to post everything listed now again, at your usual duration.
+        local hours, total, loading = ns.settings.listHours, 0, 0
+        for _, a in ipairs(listed.items) do
+          local vendor = a.link and select(11, GetItemInfo(a.link))
+          if vendor then total = total + ns.Logic.Deposit(vendor, hours) else loading = loading + 1 end
+        end
+        tt:AddDoubleLine(("    to relist them all for %dh"):format(hours),
+          ns.Money(total) .. (loading > 0 and (" (+%d loading)"):format(loading) or ""), 0.8, 0.8, 0.8, 1, 1, 1)
+      end
       tt:AddDoubleLine("  in bags, bank or mail", math.max(0, st.heldCount - listed.count), 0.8, 0.8, 0.8, 1, 1, 1)
       local liq = st.heldCount > 0 and ns.Ledger.Liquidation()
       if liq then
