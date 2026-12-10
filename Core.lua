@@ -329,7 +329,7 @@ SlashCmdList.SUFFIXSNIPER = function(msg)
     s.qualities[3] = not s.qualities[3] or nil
     ns.Print(s.qualities[3] and "Including blue items" or "Greens only")
   elseif cmd == "debug" then
-    ns.UI.Debug()
+    if rest:lower() == "bar" then ns.UI.DebugBar() else ns.UI.Debug() end
     return
   elseif cmd == "analyze" then
     ns.Scanner.Analyze()

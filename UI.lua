@@ -254,12 +254,23 @@ local function MoneyBorder()
   local ah = AuctionHouseFrame
   return ah and (ah.MoneyFrameBorder or ah.MoneyFrameInset)
 end
-local function MakeGoldBox(parent, height)
+local function MakeGoldBox(parent, height, noFill)
   local src = MoneyBorder()
   local regions = src and { src:GetRegions() } or {}
+  -- Only the border itself: the gold display also has a decorative bracket that sticks out
+  -- past its edge, which repeated on every box looks like clutter.
   local textures = {}
+  local sl, sr, st, sb = src:GetLeft(), src:GetRight(), src:GetTop(), src:GetBottom()
+  UI.debug.goldPieces = {}
   for _, r in ipairs(regions) do
-    if r.IsObjectType and r:IsObjectType("Texture") then textures[#textures + 1] = r end
+    if r.IsObjectType and r:IsObjectType("Texture") then
+      local ok, l, rr, t, b = pcall(function() return r:GetLeft(), r:GetRight(), r:GetTop(), r:GetBottom() end)
+      local outside = ok and l and sl and (l < sl - 2 or rr > sr + 2 or t > st + 2 or b < sb - 2)
+      local atlas = r.GetAtlas and r:GetAtlas()
+      table.insert(UI.debug.goldPieces, ("%s %dx%d%s"):format(atlas or tostring(r:GetTexture() or "?"),
+        r:GetWidth() + 0.5, r:GetHeight() + 0.5, outside and " (left out)" or ""))
+      if not outside then textures[#textures + 1] = r end
+    end
   end
   if #textures == 0 then return MakeBox(parent, height) end
   local b = CreateFrame("Button", nil, parent)
@@ -268,6 +279,7 @@ local function MakeGoldBox(parent, height)
   fill:SetPoint("TOPLEFT", 2, -2)
   fill:SetPoint("BOTTOMRIGHT", -2, 2)
   fill:SetColorTexture(0, 0, 0, 0.55)
+  if noFill then fill:Hide() end
   local copies = {}
   for _, r in ipairs(textures) do
     local layer, sub = r:GetDrawLayer()
@@ -661,17 +673,77 @@ local function CreateMainFrame()
   frame.empty:SetText("No deals yet.\nRun a full scan here or with Auctionator; results show up automatically.\nType /ssn help for settings.")
 
   -- Listed / pending / profit for Suffix Sniper buys, beside the AH's gold display.
+  -- They sit in one long bevelled bar running from the gold display's bracket to the right
+  -- edge, like the bar the AH's own tabs show there.
   frame.footer = {}
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
+  local barHeight = money and money:GetHeight() > 0 and money:GetHeight() or 22
+  -- A recessed inset like the gold display's own (MoneyFrameInset): same template, same
+  -- background, its inner edges sloping down into it. It continues from the gold display.
+  local moneyInset = ah.MoneyFrameInset or money
+  local okFooter, footerBar = pcall(CreateFrame, "Frame", nil, frame, "InsetFrameTemplate")
+  if not okFooter or not footerBar then footerBar = CreateFrame("Frame", nil, frame) end
+  if moneyInset then
+    footerBar:SetPoint("TOPLEFT", moneyInset, "TOPRIGHT", 0, 0)
+    footerBar:SetPoint("BOTTOMLEFT", moneyInset, "BOTTOMRIGHT", 0, 0)
+    -- Its background, copied from the gold display's inset.
+    for _, r in ipairs({ moneyInset:GetRegions() }) do
+      if r.IsObjectType and r:IsObjectType("Texture") and r:GetDrawLayer() == "BACKGROUND" then
+        pcall(function()
+          local bg = footerBar:CreateTexture(nil, "BACKGROUND", nil, -1)
+          local atlas = r:GetAtlas()
+          if atlas then bg:SetAtlas(atlas) else bg:SetTexture(r:GetTexture()) bg:SetTexCoord(r:GetTexCoord()) end
+          bg:SetVertexColor(r:GetVertexColor())
+          bg:SetHorizTile(r:GetHorizTile())
+          bg:SetVertTile(r:GetVertTile())
+          bg:SetAllPoints(footerBar)
+          if footerBar.Bg then footerBar.Bg:Hide() end
+        end)
+        break
+      end
+    end
+  else
+    footerBar:SetSize(300, barHeight)
+    footerBar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+  end
+  money = moneyInset
+  -- The gold display's thin gold edge around the strip too (placed in Refresh, the same
+  -- distance in from the inset's edges as the gold display's own).
+  local goldEdge = MakeGoldBox(footerBar, barHeight, true)
+  goldEdge:EnableMouse(false)
+  goldEdge:SetAllPoints(footerBar)
+  frame.footerEdge = goldEdge
+  frame.footerBar, frame.footerMoney = footerBar, money
+  -- The font the gold amount is written in (its first text found), for the readouts.
+  local goldFont
+  local function FindFont(f, depth)
+    if goldFont or not f or depth > 4 then return end
+    for _, r in ipairs({ f:GetRegions() }) do
+      if r.IsObjectType and r:IsObjectType("FontString") and r:GetFont() then
+        goldFont = { r:GetFont() }
+        return
+      end
+    end
+    for _, child in ipairs({ f:GetChildren() }) do FindFont(child, depth + 1) end
+  end
+  if ah.MoneyFrameBorder then pcall(FindFont, ah.MoneyFrameBorder, 0) end
+  if not goldFont and ah.MoneyFrameInset then pcall(FindFont, ah.MoneyFrameInset, 0) end
   local prevBox
   for i, def in ipairs(FOOTER_BOXES) do
-    local box = MakeGoldBox(frame, money and money:GetHeight() > 0 and money:GetHeight() or 22)
+    local box = CreateFrame("Button", nil, footerBar)
+    box:SetHeight(moneyInset and moneyInset:GetHeight() > 0 and moneyInset:GetHeight() or barHeight)
+    box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    if goldFont then box.text:SetFont(goldFont[1], goldFont[2], goldFont[3]) end
+    box.text:SetPoint("CENTER")
     if prevBox then
-      box:SetPoint("LEFT", prevBox, "RIGHT", 4, 0)
-    elseif money then
-      box:SetPoint("LEFT", money, "RIGHT", 6, 0)
+      box:SetPoint("LEFT", prevBox, "RIGHT", 0, 0)
+      -- A faint divider between readouts.
+      local line = box:CreateTexture(nil, "ARTWORK")
+      line:SetColorTexture(0.55, 0.45, 0.26, 0.6)
+      line:SetSize(1, barHeight - 10)
+      line:SetPoint("LEFT", box, "LEFT", 0, 0)
     else
-      box:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+      box:SetPoint("LEFT", footerBar, "LEFT", 6, 0)
     end
     box.getText = def.text
     box:SetScript("OnEnter", function(self)
@@ -1262,6 +1334,37 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
   wasOnScreen = false
 end)
 
+--- Lists the textures drawn in the strip right of the gold display (run it on a native
+--- tab such as Sell), so the Sniper tab's bottom bar can copy them.
+function UI.DebugBar()
+  local ah = AuctionHouseFrame
+  local money = MoneyBorder()
+  if not ah or not money or not money:GetRight() then return ns.Print("Open the auction house first.") end
+  local left, top, bottom = money:GetRight() - 20, money:GetTop() + 12, money:GetBottom() - 4
+  local seen, lines = {}, {}
+  local function Scan(f, depth)
+    if depth > 8 or seen[f] then return end
+    seen[f] = true
+    if f.IsVisible and f:IsVisible() and f ~= frame then
+      for _, r in ipairs({ f:GetRegions() }) do
+        if r.IsObjectType and r:IsObjectType("Texture") and r:IsVisible() then
+          local l, rt, t, b = r:GetLeft(), r:GetRight(), r:GetTop(), r:GetBottom()
+          if l and rt and t and b and rt > left and t <= top and b >= bottom and t - b < 40 then
+            local atlas = r:GetAtlas()
+            lines[#lines + 1] = ("%s | %s | %dx%d at %d,%d | layer %s"):format(f:GetDebugName() or "?",
+              atlas or tostring(r:GetTexture() or "?"), rt - l + 0.5, t - b + 0.5, l - money:GetRight() + 0.5,
+              t - money:GetTop() + 0.5, (r:GetDrawLayer()))
+          end
+        end
+      end
+      for _, c in ipairs({ f:GetChildren() }) do pcall(Scan, c, depth + 1) end
+    end
+  end
+  pcall(Scan, ah, 0)
+  ns.Print(("%d textures in the bottom strip:"):format(#lines))
+  for _, l in ipairs(lines) do ns.Print("  " .. l) end
+end
+
 function UI.Debug()
   local ah = AuctionHouseFrame
   ns.Print("AuctionHouseFrame:", ah and (ah:IsShown() and "open" or "closed") or "missing")
@@ -1274,6 +1377,7 @@ function UI.Debug()
       tostring(h and math.floor(h)), tostring(UI.debug.anchor)))
     ns.Print("Tabs found in the row:", UI.debug.row or "?")
     ns.Print("Row fit:", UI.debug.fit or "not checked")
+    if UI.debug.goldPieces then ns.Print("Box border pieces:", table.concat(UI.debug.goldPieces, "; ")) end
     ns.Print(("Tab anchors: %d, repairs this session: %d"):format(tab:GetNumPoints(), UI.debug.repairs or 0))
   end
   ns.Print("Panel:", frame and "created" or "not created")
@@ -1309,7 +1413,28 @@ function UI.Refresh()
   for _, box in ipairs(frame.settingBoxes) do box:SetWidth(colWidth[box.col]) end
   for _, box in ipairs(frame.footer) do
     box.text:SetText(box.getText())
-    box:SetWidth(box.text:GetStringWidth() + 18)
+    box:SetWidth(box.text:GetStringWidth() + 24)
+  end
+  -- The bar runs to the right edge of the panel.
+  local bar, money = frame.footerBar, frame.footerMoney
+  if bar and money and money:GetRight() and frame:GetRight() then
+    bar:SetWidth(math.max(50, frame:GetRight() - money:GetRight() - 6))
+    -- Gold edge: inset from the bar as the gold display's edge is from its inset.
+    local edge, border = frame.footerEdge, AuctionHouseFrame and AuctionHouseFrame.MoneyFrameBorder
+    if edge and border and border:GetLeft() and money:GetLeft() then
+      edge:ClearAllPoints()
+      edge:SetPoint("TOPLEFT", bar, "TOPLEFT", border:GetLeft() - money:GetLeft(), border:GetTop() - money:GetTop())
+      edge:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -(money:GetRight() - border:GetRight()),
+        border:GetBottom() - money:GetBottom())
+    end
+    -- Readouts centred in the bar.
+    local total = 0
+    for _, box in ipairs(frame.footer) do total = total + box:GetWidth() end
+    local first = frame.footer[1]
+    if first then
+      first:ClearAllPoints()
+      first:SetPoint("LEFT", bar, "LEFT", math.max(6, (bar:GetWidth() - total) / 2), 0)
+    end
   end
   -- Sort arrow on the sorted column only (name/price/note sort by Under %).
   local shownKey = sortKey
