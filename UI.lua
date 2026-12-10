@@ -432,6 +432,11 @@ local FOOTER_BOXES = {
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Bought for", ns.Money(-st.all.cost), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Deposits lost", ns.Money(-st.all.lost), 1, 0.82, 0, 1, 1, 1)
+      local d = st.all.disposed
+      if d and d.count > 0 then
+        tt:AddDoubleLine(("Vendored / disenchanted (%d)"):format(d.count),
+          ("%s (%s vs cost)"):format(ns.Money(d.got), Signed(d.got - d.cost)), 1, 0.82, 0, 1, 1, 1)
+      end
       -- By the character that sold, once more than one has.
       local named, chars = 0, {}
       for char in pairs(st.all.byChar or {}) do

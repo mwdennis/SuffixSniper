@@ -43,11 +43,20 @@ end
 
 --- How many times you've sold exactly this item + suffix (any time on record), and the
 --- most recent sale.
+-- Vendored or disenchanted items are recorded as sales for the profit, but they aren't
+-- what the item sells for, nor a sign that it sells.
+local function Disposal(sale) return sale.via == "vendor" or sale.via == "disenchant" end
+Sales.IsDisposal = Disposal
+
 function Sales.SoldBefore(fullName)
   if not fullName or not ns.db then return 0, nil end
   local list = Index()[fullName]
-  if not list or #list == 0 then return 0, nil end
-  return #list, list[#list]
+  if not list then return 0, nil end
+  local n, last = 0, nil
+  for _, sale in ipairs(list) do
+    if not Disposal(sale) then n, last = n + 1, sale end
+  end
+  return n, last
 end
 
 --- Median unit price of our recent sales of exactly this item + suffix, once there are
@@ -60,7 +69,7 @@ function Sales.Value(fullName)
   local prices = {}
   for i = #list, 1, -1 do
     local sale = list[i]
-    if sale.time >= cutoff then prices[#prices + 1] = sale.price / (sale.count or 1) end
+    if sale.time >= cutoff and not Disposal(sale) then prices[#prices + 1] = sale.price / (sale.count or 1) end
     if #prices >= 20 then break end
   end
   if #prices < ns.settings.minSales then return nil, #prices end
@@ -151,11 +160,11 @@ for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem", "TakeInboxItem", "De
 end
 
 --- Removes the most recent sale of an item (one recorded twice). Returns it.
-function Sales.RemoveLatest(name)
+function Sales.RemoveLatest(name, via)
   if not ns.db or not name then return nil end
   local sales = DB()
   for i = #sales, 1, -1 do
-    if sales[i].name == name then
+    if sales[i].name == name and (not via or sales[i].via == via) then
       local sale = table.remove(sales, i)
       byName = nil
       return sale

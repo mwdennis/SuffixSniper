@@ -59,6 +59,86 @@ function ns.Advice(link, lowestOther)
   }
 end
 
+-- Cut your losses? For a Suffix Sniper buy you still hold: relisting vs selling below
+-- break-even vs vendoring / disenchanting, per copy (see Logic.CutLosses).
+local function AddCutLosses(tooltip, advice)
+  local name, itemID = advice.name, advice.itemID
+  if not ns.Ledger or not itemID or not advice.value then return end
+  local cost, held = ns.Ledger.CostOf(name)
+  if not cost then return end
+  local rate = ns.Pricing.SaleStats(itemID)
+  if not rate or rate <= 0 then return end
+  local vendor = select(11, GetItemInfo(itemID)) or 0
+  local de = ns.Pricing.TSMPrice("Destroy", "i:" .. itemID) or 0
+  local liquidation = math.max(vendor, de)
+  local how = de > vendor and "disenchant" or "vendor"
+  local s = ns.settings
+
+  -- What you'd list at now, as the Selling tab would (from the last look at listings).
+  local market = advice.market
+  local others = market and market.lowest and { market.lowest } or {}
+  local src = advice.sources or {}
+  local recent = src.auctionator or src.history
+  local floor = Logic.BreakEven(cost, s.ahCut)
+  local target = Logic.UndercutTarget(others, s.undercut, floor)
+  local price = Logic.ListingPrice(advice.value, target, s.undercut, recent, s.markup)
+  if not price then return end
+  if floor and price < floor then price = floor end
+  local unfloored = Logic.ListingPrice(advice.value, others[1], s.undercut, recent, s.markup)
+  local ahead = (others[1] and others[1] < price) and 1 or 0 -- a cheaper listing sells first
+
+  -- Expiries so far, shared over the copies you hold.
+  local since
+  for _, p in ipairs(ns.db.purchases or {}) do
+    if (p.name or Logic.NameFromLink(p.link)) == name and (not since or p.time < since) then since = p.time end
+  end
+  -- Each counted in 8-hour listings: a 24-hour expiry says more than a 2-hour one.
+  local expired, weight = 0, 0
+  for _, l in ipairs(ns.db.lostDeposits or {}) do
+    if l.name == name and (not since or l.time >= since) then
+      expired = expired + 1
+      weight = weight + (l.hours or 8) / 8
+    end
+  end
+  local perCopy = weight / held
+
+  local function For(position)
+    return Logic.CutLosses({ price = price, market = unfloored, cut = s.ahCut, deposit = ns.Pricing.Deposit(itemID),
+      liquidation = liquidation, rate = rate, trust = s.trust, expiries = perCopy, position = position + ahead,
+      hours = s.listHours })
+  end
+  local first, last = For(1), For(held)
+  if not first or not last then return end
+  local cutCount = 0
+  for i = 1, held do
+    if For(i).best == "liquidate" then cutCount = cutCount + 1 end
+  end
+
+  local function Explain(r)
+    tooltip:AddLine(("    A %dh listing sells about %d%% of the time%s. Expected to net %s listed at %s, vs %s to %s."):format(
+      s.listHours, r.chance * 100 + 0.5, expired > 0 and (" (after %d expired)"):format(expired) or "",
+      ns.Money(math.max(0, math.floor(r.keep))), ns.Money(price), ns.Money(liquidation), how), 0.7, 0.7, 0.7, true)
+  end
+  if cutCount > 0 then
+    tooltip:AddLine(("  |cffff8040Cut your losses|r on %s: %s for %s%s rather than relist."):format(
+      held > 1 and ("%d of your %d"):format(cutCount, held) or "this one", how, ns.Money(liquidation),
+      cutCount > 1 and " each" or ""), 1, 1, 1, true)
+    Explain(last)
+  elseif first.best == "below" or last.best == "below" then
+    local r = last.best == "below" and last or first
+    tooltip:AddLine(("  |cffffd100Selling below break-even pays more:|r list at %s (you paid %s)."):format(
+      ns.Money(unfloored), ns.Money(cost)), 1, 1, 1, true)
+    tooltip:AddLine(("    Expected to net %s, vs %s holding at %s or %s to %s."):format(ns.Money(math.floor(r.below)),
+      ns.Money(math.max(0, math.floor(r.keep))), ns.Money(price), ns.Money(liquidation), how), 0.7, 0.7, 0.7, true)
+  elseif last.more then
+    tooltip:AddLine(("  Keep listing: about %d more expired %dh listing%s before %sing pays more."):format(
+      last.more, s.listHours, last.more == 1 and "" or "s", how), 0.7, 0.7, 0.7, true)
+  elseif last.best == "keep" then
+    tooltip:AddLine(("  Keep listing: 100+ more expired %dh listings before %sing pays more."):format(s.listHours, how),
+      0.7, 0.7, 0.7, true)
+  end
+end
+
 local function AddAdvice(tooltip, link)
   if not ns.db or not ns.settings.tooltip or type(link) ~= "string" then return end
   local owner = tooltip:GetOwner()
@@ -111,6 +191,7 @@ local function AddAdvice(tooltip, link)
       tooltip:AddDoubleLine("  Profit if it sells at that price", ns.Money(profit), 0.8, 0.8, 0.8, r, g, 0.3)
     end
   end
+  pcall(AddCutLosses, tooltip, advice)
   tooltip:Show()
 end
 

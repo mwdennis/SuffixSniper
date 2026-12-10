@@ -367,6 +367,16 @@ describe("LedgerStats", function()
     assert.are.equal(0, totals[1].profit)
     assert.are.equal(2, held)
   end)
+  it("keeps vendored and disenchanted items apart in the totals", function()
+    local buys = { { name = "Ring", price = 27500, time = 1 }, { name = "Ring", price = 10000, time = 2 } }
+    local sold = {
+      { name = "Ring", price = 25932, cut = 0, time = 10, via = "vendor" },
+      { name = "Ring", price = 30000, cut = 1500, time = 11 },
+    }
+    local t = Logic.LedgerStats(buys, sold, {}, { 0 })[1]
+    assert.are.equal(2, t.sold)
+    assert.are.same({ count = 1, got = 25932, cost = 27500 }, t.disposed)
+  end)
   it("splits profit by the character that sold", function()
     local buys = { { name = "Ring", price = 10000, time = 1 }, { name = "Ring", price = 10000, time = 2 } }
     local sold = {
@@ -406,6 +416,46 @@ describe("break-even floor", function()
     assert.are.same({ 31000, 2 }, { Logic.UndercutTarget(others, 100, 25908) })
     assert.are.same({ 21000, 0 }, { Logic.UndercutTarget(others, 100, nil) })
     assert.are.same({ nil, 4 }, { Logic.UndercutTarget(others, 100, 50000) })
+  end)
+end)
+
+describe("CutLosses", function()
+  -- Lists at 1g 82s, 13s deposit, worth 1g to a vendor, sells 29% of the time.
+  local base = { price = 18200, cut = 0.05, deposit = 1300, liquidation = 10000, rate = 0.29, trust = 10 }
+  local function With(t)
+    local o = {}
+    for k, v in pairs(base) do o[k] = v end
+    for k, v in pairs(t) do o[k] = v end
+    return o
+  end
+  it("keeps listing while it's likely enough to sell", function()
+    local r = Logic.CutLosses(With({ expiries = 0, position = 1 }))
+    assert.are.equal("keep", r.best)
+    assert.are.equal(10, r.more) -- 10 more expiries before vendoring wins
+  end)
+  it("cuts losses after many expiries", function()
+    assert.are.equal("liquidate", Logic.CutLosses(With({ expiries = 10, position = 1 })).best)
+  end)
+  it("flags extra copies sooner", function()
+    assert.are.equal("keep", Logic.CutLosses(With({ expiries = 2, position = 1 })).best)
+    assert.are.equal("liquidate", Logic.CutLosses(With({ expiries = 2, position = 3 })).best)
+  end)
+  it("suggests selling below break-even when that beats holding and vendoring", function()
+    -- Break-even holds you at 1g 82s behind a cheap listing (4th in line); 1g 60s is first.
+    local r = Logic.CutLosses(With({ expiries = 3, position = 4, market = 16000 }))
+    assert.are.equal("below", r.best)
+  end)
+  it("weighs longer listings: more likely to sell each time, and their expiries say more", function()
+    local r8 = Logic.CutLosses(With({ expiries = 0, position = 1 }))
+    local r24 = Logic.CutLosses(With({ expiries = 0, position = 1, hours = 24, deposit = 3900 }))
+    local r2 = Logic.CutLosses(With({ expiries = 0, position = 1, hours = 2, deposit = 325 }))
+    assert.is_true(r24.chance > r8.chance and r8.chance > r2.chance)
+    -- Relisting for 24 hours, each further expiry counts as three 8-hour ones, so the
+    -- cut-off comes after fewer of them.
+    assert.is_true(r24.more < r8.more)
+  end)
+  it("needs a sale rate", function()
+    assert.is_nil(Logic.CutLosses(With({ rate = false })))
   end)
 end)
 

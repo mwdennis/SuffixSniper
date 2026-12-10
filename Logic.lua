@@ -365,7 +365,8 @@ function Logic.LedgerStats(purchases, sales, lost, since)
 
   local totals = {}
   for i, start in ipairs(since) do
-    totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0, byChar = {} }
+    totals[i] = { since = start, profit = 0, sold = 0, gross = 0, cut = 0, cost = 0, lost = 0, byChar = {},
+      disposed = { count = 0, got = 0, cost = 0 } } -- vendored / disenchanted
   end
   -- Per character (who sold it, or whose listing expired); "" for records from before
   -- characters were recorded.
@@ -386,6 +387,11 @@ function Logic.LedgerStats(purchases, sales, lost, since)
               t.gross = t.gross + (sale.price or 0)
               t.cut = t.cut + (sale.cut or 0)
               t.cost = t.cost + (p.price or 0)
+              if sale.via == "vendor" or sale.via == "disenchant" then
+                t.disposed.count = t.disposed.count + 1
+                t.disposed.got = t.disposed.got + (sale.price or 0) - (sale.cut or 0)
+                t.disposed.cost = t.disposed.cost + (p.price or 0)
+              end
               local c = Char(t, sale.char)
               c.sold = c.sold + 1
               c.profit = c.profit + (sale.price or 0) - (sale.cut or 0) - (p.price or 0)
@@ -421,6 +427,61 @@ function Logic.LedgerStats(purchases, sales, lost, since)
     end
   end
   return totals, holdingCount, holdingCost, byName, avgCost
+end
+
+--- Keep relisting a held item, sell it below break-even, or vendor / disenchant it?
+--- Looks forward only: what you paid is spent either way. o:
+---   price        what you'd list at now (competition, markup, break-even floor)
+---   market       what you'd list at without the floor (nil if the same)
+---   cut          AH cut (0.05)
+---   deposit      deposit per listing (lost each time it expires)
+---   liquidation  better of vendor price and disenchant value
+---   rate         TSM sale rate (share of listings that sell)
+---   trust        how many listings TSM's rate counts as (evidence weight)
+---   expiries     times this copy has expired so far, in 8-hour listings (a 24-hour
+---                expiry counts 3, a 2-hour one 1/4)
+---   position     place in the queue of listings at or below your price (1 = first)
+---   hours        how long you'll relist for (8 by default); TSM's rate is taken to be
+---                per 8-hour listing, and a listing of h hours sells with chance
+---                1 - (1 - c)^(h/8)
+--- Expected net from listing at p with chance c per listing: p * (1 - cut) less the
+--- deposits lost before it sells, deposit * (1/c - 1). Each expiry lowers c:
+--- trust * rate / (trust + expiries), split by queue position.
+--- Returns { keep, below, liquidation, chance, best = "keep" | "below" | "liquidate",
+--- more = further expiries (of your relisting length) before liquidating wins, when keeping
+--- is best }, or nil.
+function Logic.CutLosses(o)
+  if not o.price or not o.rate or o.rate <= 0 or not o.liquidation then return nil end
+  local trust, cut, deposit = o.trust or 10, o.cut or 0.05, o.deposit or 0
+  local span = (o.hours or 8) / 8
+  local function Chance(extra, position)
+    local per8 = trust * o.rate / (trust + (o.expiries or 0) + extra * span) / math.max(1, position or 1)
+    per8 = math.min(per8, 0.999)
+    return 1 - (1 - per8) ^ span
+  end
+  local function Net(p, c)
+    if c <= 0 then return -math.huge end
+    return p * (1 - cut) - deposit * (1 / math.min(c, 1) - 1)
+  end
+  local chance = Chance(0, o.position)
+  local out = { liquidation = o.liquidation, chance = math.min(chance, 1), keep = Net(o.price, chance) }
+  if o.market and o.market < o.price then
+    out.below = Net(o.market, Chance(0, 1)) -- under everyone: first in line
+    out.belowChance = math.min(Chance(0, 1), 1)
+  end
+  out.best = "keep"
+  local bestNet = out.keep
+  if out.below and out.below > bestNet then out.best, bestNet = "below", out.below end
+  if o.liquidation >= bestNet then out.best = "liquidate" end
+  if out.best == "keep" then
+    for extra = 1, 99 do
+      if Net(o.price, Chance(extra, o.position)) <= o.liquidation then
+        out.more = extra
+        break
+      end
+    end
+  end
+  return out
 end
 
 --- Lowest price that gets back what you paid after the AH cut.
