@@ -677,16 +677,16 @@ local function CreateMainFrame()
   frame.footer = {}
   local money = ah.MoneyFrameBorder or ah.MoneyFrameInset
   local barHeight = money and money:GetHeight() > 0 and money:GetHeight() or 22
-  local bar = MakeGoldBox(frame, barHeight)
-  bar:EnableMouse(false)
+  local footerBar = MakeGoldBox(frame, barHeight)
+  footerBar:EnableMouse(false)
   if money then
     -- Exactly the gold display's height and line.
-    bar:SetPoint("TOPLEFT", money, "TOPRIGHT", 2, 0)
-    bar:SetPoint("BOTTOMLEFT", money, "BOTTOMRIGHT", 2, 0)
+    footerBar:SetPoint("TOPLEFT", money, "TOPRIGHT", 2, 0)
+    footerBar:SetPoint("BOTTOMLEFT", money, "BOTTOMRIGHT", 2, 0)
   else
-    bar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
+    footerBar:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 160, -4)
   end
-  frame.footerBar, frame.footerMoney = bar, money
+  frame.footerBar, frame.footerMoney = footerBar, money
   -- The font the gold amount is written in (its first text found), for the readouts.
   local goldFont
   local function FindFont(f, depth)
@@ -703,7 +703,7 @@ local function CreateMainFrame()
   if not goldFont and ah.MoneyFrameInset then pcall(FindFont, ah.MoneyFrameInset, 0) end
   local prevBox
   for i, def in ipairs(FOOTER_BOXES) do
-    local box = CreateFrame("Button", nil, bar)
+    local box = CreateFrame("Button", nil, footerBar)
     box:SetHeight(barHeight)
     box.text = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     if goldFont then box.text:SetFont(goldFont[1], goldFont[2], goldFont[3]) end
@@ -716,7 +716,7 @@ local function CreateMainFrame()
       line:SetSize(1, barHeight - 10)
       line:SetPoint("LEFT", box, "LEFT", 0, 0)
     else
-      box:SetPoint("LEFT", bar, "LEFT", 6, 0)
+      box:SetPoint("LEFT", footerBar, "LEFT", 6, 0)
     end
     box.getText = def.text
     box:SetScript("OnEnter", function(self)
