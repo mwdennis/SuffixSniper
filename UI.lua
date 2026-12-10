@@ -269,7 +269,12 @@ local function MakeGoldBox(parent, height)
       local atlas = r.GetAtlas and r:GetAtlas()
       table.insert(UI.debug.goldPieces, ("%s %dx%d%s"):format(atlas or tostring(r:GetTexture() or "?"),
         r:GetWidth() + 0.5, r:GetHeight() + 0.5, outside and " (left out)" or ""))
-      if not outside then textures[#textures + 1] = r end
+      if not outside then
+        textures[#textures + 1] = r
+      else
+        UI.goldBracket = UI.goldBracket or {}
+        UI.goldBracket[r] = true
+      end
     end
   end
   if #textures == 0 then return MakeBox(parent, height) end
@@ -695,9 +700,15 @@ local function CreateMainFrame()
     prevBox = box
   end
 
+  -- The gold display's own bracket sits between it and the boxes; hide it while the
+  -- Sniper tab is open, and put it back for the other tabs.
   frame:SetScript("OnShow", function()
+    for piece in pairs(UI.goldBracket or {}) do piece:SetAlpha(0) end
     if ns.Ledger then ns.Ledger.Query() end
     UI.Refresh()
+  end)
+  frame:SetScript("OnHide", function()
+    for piece in pairs(UI.goldBracket or {}) do piece:SetAlpha(1) end
   end)
   -- Tick once a second while open, for the scan cooldown countdown.
   local sinceTick = 0
