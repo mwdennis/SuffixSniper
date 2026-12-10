@@ -196,7 +196,7 @@ local function Evaluate(batch, record, label)
 
   pcall(ns.Pricing.EnsurePremiums)
   pcall(PruneMarket)
-  stats.slow = 0
+  stats.slow, stats.atLimit = 0, 0
   local deals = {}
   for itemID, suffixes in pairs(groups) do
     local base = ns.Pricing.BasePrice(itemID)
@@ -212,9 +212,17 @@ local function Evaluate(batch, record, label)
       if not premium and sources.premium and sources.premium >= s.autoPremiumRatio then
         premium, why = true, "learned"
       end
-      if value and (premium or not s.premiumOnly) and not sells then
+      -- How many of this exact item you already hold (unsold Suffix Sniper buys): at the
+      -- max listings limit it's skipped. Below it, a set can still be bought whole (clearing
+      -- the cheap listings is the point), even if that takes you past the limit.
+      local held = ns.Ledger and ns.Ledger.HeldCount(entries[1].name) or 0
+      local room = (s.maxHeld or 0) > 0 and (s.maxHeld - held) or math.huge
+      local wanted = value and (premium or not s.premiumOnly)
+      if wanted and room <= 0 then
+        stats.atLimit = stats.atLimit + 1
+      elseif wanted and not sells then
         stats.slow = stats.slow + #entries
-      elseif value and (premium or not s.premiumOnly) then
+      elseif wanted then
         local function AddDeal(e, r)
           r.saleRate = saleRate
           r.soldPerDay = soldPerDay
@@ -227,6 +235,7 @@ local function Evaluate(batch, record, label)
           r.soldCount, r.lastSale = ns.Sales.SoldBefore(e.name)
           if not e.link then r.previewLink = Scanner.PreviewLink(itemID, suffix, e.name) end
           r.itemID = itemID
+          r.held = held
           r.suffix = suffix
           r.suffixID = e.link and Logic.SuffixIDFromLink(e.link) or 0
           r.buyout = e.buyout
@@ -289,9 +298,10 @@ local function Evaluate(batch, record, label)
   lastScan = { batch = batch, label = label }
 
   Scanner.analysing = false
-  ns.status = ("Done (%s): checked %d results, %d suffixed greens, %d deals found.%s%s"):format(
+  ns.status = ("Done (%s): checked %d results, %d suffixed greens, %d deals found.%s%s%s"):format(
     label, stats.total, stats.suffixed, #deals,
     stats.slow > 0 and (" %d skipped as slow sellers."):format(stats.slow) or "",
+    stats.atLimit > 0 and (" %d skipped: you already hold %d of them (/ssn maxlist)."):format(stats.atLimit, s.maxHeld) or "",
     stats.missing > 0 and (" %d items were still loading."):format(stats.missing) or "")
   ns.Print(ns.status)
   pcall(PlaySound, SOUNDKIT.AUCTION_WINDOW_OPEN)

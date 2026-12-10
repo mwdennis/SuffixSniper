@@ -130,6 +130,8 @@ function Buyer.CheckCompetition(deal, best, listings)
   -- Which of the cheapest to buy (single items only; stacks are bought one listing at a time).
   local singles = true
   for _, r in ipairs(listings) do if (r.quantity or 1) ~= 1 then singles = false break end end
+  -- The max listings limit decides whether a deal shows up at all; a set, once started, is
+  -- bought whole (up to /ssn maxqty), since clearing the cheap listings is the point.
   local plan = singles and Logic.BuyPlan(prices, deal.value, deal.base, s, deal.relistCost, s.maxQty, owned)
   if plan then
     local rest = {}
