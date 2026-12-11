@@ -510,7 +510,8 @@ function Ledger.Stats()
   -- Days you've been at it: calendar days from your first Suffix Sniper buy to today.
   local first
   for _, p in ipairs(purchases) do
-    if p.time and (not first or p.time < first) then first = p.time end
+    -- Ones added by hand (/ssn bought) are dated a day back, so they don't count here.
+    if p.time and not p.manual and (not first or p.time < first) then first = p.time end
   end
   local days = 1
   if first then
@@ -518,8 +519,18 @@ function Ledger.Stats()
     local firstMidnight = first - (f.hour * 3600 + f.min * 60 + f.sec)
     days = math.max(1, math.floor((midnight - firstMidnight) / 86400 + 0.5) + 1)
   end
+  -- Profit for each of the last 30 calendar days (today last), or since you started if
+  -- that's sooner: the difference between running totals from one midnight to the next.
+  local span = math.min(30, days)
+  local starts = {}
+  for k = 0, span - 1 do starts[k + 1] = midnight - (span - 1 - k) * 86400 end
+  local running = Logic.LedgerStats(list, counted, lost, starts)
+  local daily = {}
+  for k = 1, span do
+    daily[k] = { start = starts[k], profit = running[k].profit - (running[k + 1] and running[k + 1].profit or 0) }
+  end
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,
-    heldByName = heldByName, avgCost = avgCost, days = days }
+    heldByName = heldByName, avgCost = avgCost, days = days, daily = daily }
   cacheKey = key
   return cached
 end

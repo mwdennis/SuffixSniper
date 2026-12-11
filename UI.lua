@@ -412,6 +412,142 @@ local function AsOfLines(tt, times)
     tt:AddDoubleLine("  " .. ns.CharLabel(char), date("%b %d %H:%M", times[char]), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
   end
 end
+-- A line chart in the Profit tooltip, like TSM's ledger graph: profit per day for the
+-- last 30 days (or since you started), gold scale on the left with grid lines, dates along
+-- the bottom.
+local graph
+local AXIS_W, PLOT_W, PLOT_H, DATE_H = 40, 270, 90, 14
+local function Graph()
+  if graph then return graph end
+  graph = CreateFrame("Frame", nil, GameTooltip)
+  graph:SetSize(AXIS_W + PLOT_W, PLOT_H + DATE_H + 4)
+  graph.bg = graph:CreateTexture(nil, "BACKGROUND")
+  graph.bg:SetColorTexture(0.03, 0.05, 0.05, 0.9)
+  graph.bg:SetPoint("TOPLEFT", graph, "TOPLEFT", AXIS_W, 0)
+  graph.bg:SetSize(PLOT_W, PLOT_H)
+  graph.grid, graph.yLabels, graph.xLabels, graph.segments = {}, {}, {}, {}
+  for i = 1, 5 do
+    graph.grid[i] = graph:CreateTexture(nil, "BORDER")
+    graph.grid[i]:SetColorTexture(1, 1, 1, 0.12)
+    graph.grid[i]:SetHeight(1)
+    graph.yLabels[i] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    graph.yLabels[i]:SetJustifyH("RIGHT")
+  end
+  for i = 1, 6 do graph.xLabels[i] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
+  local function HideGraph() graph:Hide() end
+  GameTooltip:HookScript("OnHide", HideGraph)
+  GameTooltip:HookScript("OnTooltipCleared", HideGraph)
+  return graph
+end
+
+-- A round step for the gold scale (1, 2 or 5 times a power of ten, in gold).
+local function NiceStep(range)
+  local raw = range / 4
+  local p = 10 ^ math.floor(math.log10(math.max(raw, 1)))
+  for _, m in ipairs({ 1, 2, 5, 10 }) do
+    if raw <= m * p then return m * p end
+  end
+  return 10 * p
+end
+
+local function AddGraph(tt, daily)
+  if not daily or #daily < 2 then return end
+  local g = Graph()
+  local first = tt:NumLines() + 1
+  for _ = 1, 9 do tt:AddLine(" ") end
+  tt:SetMinimumWidth(AXIS_W + PLOT_W + 16)
+  local anchor = _G[tt:GetName() .. "TextLeft" .. first]
+  if not anchor then return end
+  g:ClearAllPoints()
+  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", -4, -10) -- a gap below the line above
+
+  -- Drawn once the tooltip has its final width, to fill it (UI.FinishGraph).
+  g.pending = daily
+  g:Hide()
+end
+
+local function DrawGraph(g, daily, plotW)
+  -- Scale, in gold, from the lowest to the highest day (0 always shown).
+  local high, low = 0, 0
+  for _, d in ipairs(daily) do
+    high, low = math.max(high, d.profit / 10000), math.min(low, d.profit / 10000)
+  end
+  local step = NiceStep(math.max(high - low, 1))
+  local top = math.ceil(high / step) * step
+  local bottom = math.floor(low / step) * step
+  if top == bottom then top = bottom + step end
+  local function Y(gold) return PLOT_H * (gold - bottom) / (top - bottom) end
+
+  -- Grid lines with gold labels.
+  local n = 0
+  for v = bottom, top + step / 2, step do
+    n = n + 1
+    if n > #g.grid then break end
+    local y = Y(v)
+    g.grid[n]:ClearAllPoints()
+    g.grid[n]:SetPoint("BOTTOMLEFT", g, "TOPLEFT", AXIS_W, -PLOT_H + y)
+    g.grid[n]:SetWidth(plotW)
+    g.grid[n]:Show()
+    g.yLabels[n]:ClearAllPoints()
+    g.yLabels[n]:SetPoint("RIGHT", g, "TOPLEFT", AXIS_W - 4, -PLOT_H + y)
+    g.yLabels[n]:SetText(("%d|cffffd100g|r"):format(v))
+    g.yLabels[n]:Show()
+  end
+  for i = n + 1, #g.grid do g.grid[i]:Hide() g.yLabels[i]:Hide() end
+
+  -- The line: one segment per pair of days.
+  local function Point(k)
+    return AXIS_W + plotW * (k - 1) / (#daily - 1), -PLOT_H + Y(daily[k].profit / 10000)
+  end
+  for k = 1, #daily - 1 do
+    local seg = g.segments[k]
+    if not seg then
+      seg = g:CreateLine(nil, "ARTWORK")
+      seg:SetThickness(2)
+      seg:SetColorTexture(0.15, 0.85, 0.45, 1)
+      g.segments[k] = seg
+    end
+    local x1, y1 = Point(k)
+    local x2, y2 = Point(k + 1)
+    seg:SetStartPoint("TOPLEFT", g, x1, y1)
+    seg:SetEndPoint("TOPLEFT", g, x2, y2)
+    seg:Show()
+  end
+  for k = #daily, #g.segments do g.segments[k]:Hide() end
+
+  -- Dates along the bottom, ending on today: as many as fit (about one per 70px).
+  local fit = math.max(2, math.floor(plotW / 70))
+  local every = math.max(1, math.ceil((#daily - 1) / (fit - 1)))
+  local used = 0
+  for k = #daily, 1, -every do
+    used = used + 1
+    g.xLabels[used] = g.xLabels[used] or g:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local label = g.xLabels[used]
+    label:ClearAllPoints()
+    -- The first date starts at the chart's left edge, clear of the gold scale.
+    if k == 1 then
+      label:SetPoint("TOPLEFT", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    else
+      label:SetPoint("TOP", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    end
+    label:SetText(date("%b %d", daily[k].start))
+    label:Show()
+  end
+  for i = used + 1, #g.xLabels do g.xLabels[i]:Hide() end
+  g.bg:SetSize(plotW, PLOT_H)
+  g:SetSize(AXIS_W + plotW, PLOT_H + DATE_H + 4)
+  g:Show()
+end
+
+--- Call after GameTooltip:Show(): draws a pending chart across the tooltip's width.
+function UI.FinishGraph()
+  if not graph or not graph.pending then return end
+  local daily = graph.pending
+  graph.pending = nil
+  local plotW = math.max(PLOT_W, (GameTooltip:GetWidth() or 0) - AXIS_W - 22)
+  DrawGraph(graph, daily, plotW)
+end
+
 local FOOTER_BOXES = {
   { text = function()
       local listed = ns.Ledger.Owned()
@@ -450,6 +586,7 @@ local FOOTER_BOXES = {
         tt:AddDoubleLine(("Average per day (%d day%s)"):format(st.days, st.days == 1 and "" or "s"),
           Signed(math.floor(st.all.profit / st.days + 0.5)), 1, 1, 1)
       end
+      AddGraph(tt, st.daily)
       tt:AddLine(" ")
       tt:AddDoubleLine("Sales", ns.Money(st.all.gross), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
@@ -763,6 +900,7 @@ local function CreateMainFrame()
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       def.tooltip(GameTooltip)
       GameTooltip:Show()
+      UI.FinishGraph()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
     frame.footer[i] = box
