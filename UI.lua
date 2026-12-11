@@ -461,6 +461,12 @@ local function AddGraph(tt, daily)
   g:ClearAllPoints()
   g:SetPoint("TOPLEFT", anchor, "TOPLEFT", -4, -10) -- a gap below the line above
 
+  -- Drawn once the tooltip has its final width, to fill it (UI.FinishGraph).
+  g.pending = daily
+  g:Hide()
+end
+
+local function DrawGraph(g, daily, plotW)
   -- Scale, in gold, from the lowest to the highest day (0 always shown).
   local high, low = 0, 0
   for _, d in ipairs(daily) do
@@ -480,7 +486,7 @@ local function AddGraph(tt, daily)
     local y = Y(v)
     g.grid[n]:ClearAllPoints()
     g.grid[n]:SetPoint("BOTTOMLEFT", g, "TOPLEFT", AXIS_W, -PLOT_H + y)
-    g.grid[n]:SetWidth(PLOT_W)
+    g.grid[n]:SetWidth(plotW)
     g.grid[n]:Show()
     g.yLabels[n]:ClearAllPoints()
     g.yLabels[n]:SetPoint("RIGHT", g, "TOPLEFT", AXIS_W - 4, -PLOT_H + y)
@@ -491,7 +497,7 @@ local function AddGraph(tt, daily)
 
   -- The line: one segment per pair of days.
   local function Point(k)
-    return AXIS_W + PLOT_W * (k - 1) / (#daily - 1), -PLOT_H + Y(daily[k].profit / 10000)
+    return AXIS_W + plotW * (k - 1) / (#daily - 1), -PLOT_H + Y(daily[k].profit / 10000)
   end
   for k = 1, #daily - 1 do
     local seg = g.segments[k]
@@ -509,12 +515,13 @@ local function AddGraph(tt, daily)
   end
   for k = #daily, #g.segments do g.segments[k]:Hide() end
 
-  -- Dates along the bottom: about every 5 days, ending on today.
-  local every = math.max(1, math.ceil((#daily - 1) / 5))
+  -- Dates along the bottom, ending on today: as many as fit (about one per 70px).
+  local fit = math.max(2, math.floor(plotW / 70))
+  local every = math.max(1, math.ceil((#daily - 1) / (fit - 1)))
   local used = 0
   for k = #daily, 1, -every do
     used = used + 1
-    if used > #g.xLabels then break end
+    g.xLabels[used] = g.xLabels[used] or g:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     local label = g.xLabels[used]
     label:ClearAllPoints()
     -- The first date starts at the chart's left edge, clear of the gold scale.
@@ -527,7 +534,18 @@ local function AddGraph(tt, daily)
     label:Show()
   end
   for i = used + 1, #g.xLabels do g.xLabels[i]:Hide() end
+  g.bg:SetSize(plotW, PLOT_H)
+  g:SetSize(AXIS_W + plotW, PLOT_H + DATE_H + 4)
   g:Show()
+end
+
+--- Call after GameTooltip:Show(): draws a pending chart across the tooltip's width.
+function UI.FinishGraph()
+  if not graph or not graph.pending then return end
+  local daily = graph.pending
+  graph.pending = nil
+  local plotW = math.max(PLOT_W, (GameTooltip:GetWidth() or 0) - AXIS_W - 22)
+  DrawGraph(graph, daily, plotW)
 end
 
 local FOOTER_BOXES = {
@@ -882,6 +900,7 @@ local function CreateMainFrame()
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       def.tooltip(GameTooltip)
       GameTooltip:Show()
+      UI.FinishGraph()
     end)
     box:SetScript("OnLeave", function() GameTooltip:Hide() end)
     frame.footer[i] = box
