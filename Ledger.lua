@@ -518,13 +518,14 @@ function Ledger.Stats()
     local firstMidnight = first - (f.hour * 3600 + f.min * 60 + f.sec)
     days = math.max(1, math.floor((midnight - firstMidnight) / 86400 + 0.5) + 1)
   end
-  -- Profit for each of the last 7 calendar days (today last): the difference between
-  -- running totals from one midnight to the next.
+  -- Profit for each of the last 30 calendar days (today last), or since you started if
+  -- that's sooner: the difference between running totals from one midnight to the next.
+  local span = math.min(30, days)
   local starts = {}
-  for k = 0, 6 do starts[k + 1] = midnight - (6 - k) * 86400 end
+  for k = 0, span - 1 do starts[k + 1] = midnight - (span - 1 - k) * 86400 end
   local running = Logic.LedgerStats(list, counted, lost, starts)
   local daily = {}
-  for k = 1, 7 do
+  for k = 1, span do
     daily[k] = { start = starts[k], profit = running[k].profit - (running[k + 1] and running[k + 1].profit or 0) }
   end
   cached = { today = totals[1], week = totals[2], all = totals[3], heldCount = heldCount, heldCost = heldCost,

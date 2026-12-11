@@ -412,71 +412,116 @@ local function AsOfLines(tt, times)
     tt:AddDoubleLine("  " .. ns.CharLabel(char), date("%b %d %H:%M", times[char]), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
   end
 end
--- A small bar chart in the Profit tooltip: profit per day for the last 7 days.
+-- A line chart in the Profit tooltip, like TSM's ledger graph: profit per day for the
+-- last 30 days (or since you started), gold scale on the left with grid lines, dates along
+-- the bottom.
 local graph
-local GRAPH_W, GRAPH_H, LABEL_H = 210, 44, 12
+local AXIS_W, PLOT_W, PLOT_H, DATE_H = 40, 270, 90, 14
 local function Graph()
   if graph then return graph end
   graph = CreateFrame("Frame", nil, GameTooltip)
-  graph:SetSize(GRAPH_W, GRAPH_H + LABEL_H)
-  graph.zero = graph:CreateTexture(nil, "ARTWORK")
-  graph.zero:SetColorTexture(0.8, 0.8, 0.8, 0.5)
-  graph.zero:SetHeight(1)
-  graph.bars, graph.labels = {}, {}
-  for k = 1, 7 do
-    graph.bars[k] = graph:CreateTexture(nil, "ARTWORK")
-    graph.labels[k] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  graph:SetSize(AXIS_W + PLOT_W, PLOT_H + DATE_H + 4)
+  graph.bg = graph:CreateTexture(nil, "BACKGROUND")
+  graph.bg:SetColorTexture(0.03, 0.05, 0.05, 0.9)
+  graph.bg:SetPoint("TOPLEFT", graph, "TOPLEFT", AXIS_W, 0)
+  graph.bg:SetSize(PLOT_W, PLOT_H)
+  graph.grid, graph.yLabels, graph.xLabels, graph.segments = {}, {}, {}, {}
+  for i = 1, 5 do
+    graph.grid[i] = graph:CreateTexture(nil, "BORDER")
+    graph.grid[i]:SetColorTexture(1, 1, 1, 0.12)
+    graph.grid[i]:SetHeight(1)
+    graph.yLabels[i] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    graph.yLabels[i]:SetJustifyH("RIGHT")
   end
-  graph.top = graph:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  graph.top:SetPoint("TOPRIGHT", graph, "TOPRIGHT", 0, 0)
+  for i = 1, 6 do graph.xLabels[i] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end
   local function HideGraph() graph:Hide() end
   GameTooltip:HookScript("OnHide", HideGraph)
   GameTooltip:HookScript("OnTooltipCleared", HideGraph)
   return graph
 end
 
+-- A round step for the gold scale (1, 2 or 5 times a power of ten, in gold).
+local function NiceStep(range)
+  local raw = range / 4
+  local p = 10 ^ math.floor(math.log10(math.max(raw, 1)))
+  for _, m in ipairs({ 1, 2, 5, 10 }) do
+    if raw <= m * p then return m * p end
+  end
+  return 10 * p
+end
+
 local function AddGraph(tt, daily)
-  if not daily or #daily == 0 then return end
+  if not daily or #daily < 2 then return end
   local g = Graph()
-  -- Room for it: blank lines, then the chart drawn over them.
   local first = tt:NumLines() + 1
-  for _ = 1, 4 do tt:AddLine(" ") end
-  tt:SetMinimumWidth(GRAPH_W + 20)
+  for _ = 1, 8 do tt:AddLine(" ") end
+  tt:SetMinimumWidth(AXIS_W + PLOT_W + 16)
   local anchor = _G[tt:GetName() .. "TextLeft" .. first]
   if not anchor then return end
   g:ClearAllPoints()
-  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -2)
+  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", -4, -2)
 
+  -- Scale, in gold, from the lowest to the highest day (0 always shown).
   local high, low = 0, 0
   for _, d in ipairs(daily) do
-    high, low = math.max(high, d.profit), math.min(low, d.profit)
+    high, low = math.max(high, d.profit / 10000), math.min(low, d.profit / 10000)
   end
-  local span = (high - low) > 0 and (high - low) or 1
-  local zeroY = LABEL_H + GRAPH_H * (-low / span) -- from the bottom
-  g.zero:ClearAllPoints()
-  g.zero:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", 0, zeroY)
-  g.zero:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 0, zeroY)
-  local gap = 4
-  local w = (GRAPH_W - gap * 6) / 7
-  for k, d in ipairs(daily) do
-    local bar, label = g.bars[k], g.labels[k]
-    local h = math.max(1, GRAPH_H * math.abs(d.profit) / span)
-    local x = (k - 1) * (w + gap)
-    bar:ClearAllPoints()
-    bar:SetSize(w, h)
-    if d.profit >= 0 then
-      bar:SetColorTexture(0.25, 0.85, 0.25, 0.85)
-      bar:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", x, zeroY)
-    else
-      bar:SetColorTexture(0.9, 0.25, 0.25, 0.85)
-      bar:SetPoint("TOPLEFT", g, "BOTTOMLEFT", x, zeroY)
+  local step = NiceStep(math.max(high - low, 1))
+  local top = math.ceil(high / step) * step
+  local bottom = math.floor(low / step) * step
+  if top == bottom then top = bottom + step end
+  local function Y(gold) return PLOT_H * (gold - bottom) / (top - bottom) end
+
+  -- Grid lines with gold labels.
+  local n = 0
+  for v = bottom, top + step / 2, step do
+    n = n + 1
+    if n > #g.grid then break end
+    local y = Y(v)
+    g.grid[n]:ClearAllPoints()
+    g.grid[n]:SetPoint("BOTTOMLEFT", g, "TOPLEFT", AXIS_W, -PLOT_H + y)
+    g.grid[n]:SetWidth(PLOT_W)
+    g.grid[n]:Show()
+    g.yLabels[n]:ClearAllPoints()
+    g.yLabels[n]:SetPoint("RIGHT", g, "TOPLEFT", AXIS_W - 4, -PLOT_H + y)
+    g.yLabels[n]:SetText(("%d|cffffd100g|r"):format(v))
+    g.yLabels[n]:Show()
+  end
+  for i = n + 1, #g.grid do g.grid[i]:Hide() g.yLabels[i]:Hide() end
+
+  -- The line: one segment per pair of days.
+  local function Point(k)
+    return AXIS_W + PLOT_W * (k - 1) / (#daily - 1), -PLOT_H + Y(daily[k].profit / 10000)
+  end
+  for k = 1, #daily - 1 do
+    local seg = g.segments[k]
+    if not seg then
+      seg = g:CreateLine(nil, "ARTWORK")
+      seg:SetThickness(2)
+      seg:SetColorTexture(0.15, 0.85, 0.45, 1)
+      g.segments[k] = seg
     end
-    label:ClearAllPoints()
-    label:SetPoint("BOTTOM", g, "BOTTOMLEFT", x + w / 2, 0)
-    label:SetText(date("%a", d.start):sub(1, 2))
-    if k == #daily then label:SetTextColor(1, 0.82, 0) else label:SetTextColor(0.8, 0.8, 0.8) end
+    local x1, y1 = Point(k)
+    local x2, y2 = Point(k + 1)
+    seg:SetStartPoint("TOPLEFT", g, x1, y1)
+    seg:SetEndPoint("TOPLEFT", g, x2, y2)
+    seg:Show()
   end
-  g.top:SetText("high " .. ns.Money(high))
+  for k = #daily, #g.segments do g.segments[k]:Hide() end
+
+  -- Dates along the bottom: about every 5 days, ending on today.
+  local every = math.max(1, math.ceil((#daily - 1) / 5))
+  local used = 0
+  for k = #daily, 1, -every do
+    used = used + 1
+    if used > #g.xLabels then break end
+    local label = g.xLabels[used]
+    label:ClearAllPoints()
+    label:SetPoint("TOP", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    label:SetText(date("%b %d", daily[k].start))
+    label:Show()
+  end
+  for i = used + 1, #g.xLabels do g.xLabels[i]:Hide() end
   g:Show()
 end
 
