@@ -145,6 +145,15 @@ local function EntryValue(entry, today, minDays)
   return Logic.Median(values), #values
 end
 
+--- An item's quality (2 green, 3 blue); green when the game hasn't loaded it yet (asked
+--- for, so the next rebuild knows).
+local function Quality(itemID)
+  local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(itemID)
+  if not q and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+  return q or 2
+end
+Pricing.Quality = Quality
+
 function Pricing.RebuildPremiums()
   local db = AuctionatorDB()
   local labels = type(Auctionator) == "table" and Auctionator.Utilities and Auctionator.Utilities.SuffixLabels
@@ -167,7 +176,7 @@ function Pricing.RebuildPremiums()
           itemID = tonumber(itemID)
           local item = items[itemID]
           if not item then
-            item = { band = ItemLevelBand(itemID), suffixes = {} }
+            item = { band = ItemLevelBand(itemID), suffixes = {}, quality = Quality(itemID) }
             items[itemID] = item
           end
           item.suffixes[suffix] = value
@@ -179,6 +188,16 @@ function Pricing.RebuildPremiums()
       C_Timer.After(0, Step)
     else
       Pricing.premiums = Logic.SuffixPremiums(items, 3, ns.settings.minPremiumSamples)
+      -- And per quality, so a blue with little history leans on other blues, not greens.
+      local byQuality = {}
+      for itemID, item in pairs(items) do
+        byQuality[item.quality] = byQuality[item.quality] or {}
+        byQuality[item.quality][itemID] = item
+      end
+      Pricing.premiumsByQuality = {}
+      for quality, group in pairs(byQuality) do
+        Pricing.premiumsByQuality[quality] = Logic.SuffixPremiums(group, 3, ns.settings.minPremiumSamples)
+      end
       Pricing.premiumsDay = today
       building = false
       if ns.UI then ns.UI.Refresh() end
@@ -230,15 +249,21 @@ function Pricing.Model(itemID, suffix)
   local own = Logic.ItemPremium(prices, suffix, 3)
   -- The typical premium across all items and levels (per-level figures are easily skewed
   -- by a few high asks); the item's own premium counts for more the more days back it.
-  local cross = Logic.Premium(Pricing.premiums, suffix, nil)
+  -- Items of the same quality first (blues with blues); all items if too few of them.
+  local quality = Quality(itemID)
+  local group = quality == 2 and "greens" or quality == 3 and "blues" or "items"
+  local cross = Logic.Premium(Pricing.premiumsByQuality and Pricing.premiumsByQuality[quality], suffix, nil)
+  if not cross then
+    cross, group = Logic.Premium(Pricing.premiums, suffix, nil), "items"
+  end
   local premium = Logic.ShrinkPremium(own, days and days[suffix], cross, ns.settings.premiumPriorDays)
   local kind
   if own and cross then
-    kind = ("this item x%.1f over %d days, all items x%.1f"):format(own, days[suffix] or 0, cross)
+    kind = ("this item x%.1f over %d days, all %s x%.1f"):format(own, days[suffix] or 0, group, cross)
   elseif own then
     kind = "this item"
   elseif cross then
-    kind = "all items"
+    kind = "all " .. group
   end
   if base and premium then return math.floor(base * premium + 0.5), base, premium, kind end
   return nil, base, premium, kind
