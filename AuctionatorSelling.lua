@@ -76,8 +76,9 @@ local function Apply(saleItem, itemKey)
     own = "matching your own listing",
     ["break-even"] = ("your break-even (paid %s%s, plus the AH cut)"):format(ns.Money(cost or 0),
       (held or 1) > 1 and (" on average for the %d you hold"):format(held) or ""),
-    recent = "asking price " .. ns.Money(recent),
-    ["markup cap"] = ("asking price %s, capped at +%d%%"):format(ns.Money(recent), markup * 100 + 0.5),
+    recent = ("asking price %s, +%d%% over value (cap +%d%%)"):format(ns.Money(recent),
+      (price / advice.value - 1) * 100 + 0.5, markup * 100 + 0.5),
+    ["markup cap"] = ("asking price %s, capped at +%d%% over value"):format(ns.Money(recent), markup * 100 + 0.5),
   }
   if undercut ~= 100 then why.undercut = why.undercut:gsub("^1s", ns.Money(undercut)) end
   local notes = { "value " .. ns.Money(advice.value), lowest and ("cheapest other " .. ns.Money(lowest)) or "no others listed" }
