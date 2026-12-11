@@ -510,7 +510,8 @@ function Ledger.Stats()
   -- Days you've been at it: calendar days from your first Suffix Sniper buy to today.
   local first
   for _, p in ipairs(purchases) do
-    if p.time and (not first or p.time < first) then first = p.time end
+    -- Ones added by hand (/ssn bought) are dated a day back, so they don't count here.
+    if p.time and not p.manual and (not first or p.time < first) then first = p.time end
   end
   local days = 1
   if first then

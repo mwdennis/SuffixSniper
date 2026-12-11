@@ -454,12 +454,12 @@ local function AddGraph(tt, daily)
   if not daily or #daily < 2 then return end
   local g = Graph()
   local first = tt:NumLines() + 1
-  for _ = 1, 8 do tt:AddLine(" ") end
+  for _ = 1, 9 do tt:AddLine(" ") end
   tt:SetMinimumWidth(AXIS_W + PLOT_W + 16)
   local anchor = _G[tt:GetName() .. "TextLeft" .. first]
   if not anchor then return end
   g:ClearAllPoints()
-  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", -4, -2)
+  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", -4, -10) -- a gap below the line above
 
   -- Scale, in gold, from the lowest to the highest day (0 always shown).
   local high, low = 0, 0
@@ -517,7 +517,12 @@ local function AddGraph(tt, daily)
     if used > #g.xLabels then break end
     local label = g.xLabels[used]
     label:ClearAllPoints()
-    label:SetPoint("TOP", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    -- The first date starts at the chart's left edge, clear of the gold scale.
+    if k == 1 then
+      label:SetPoint("TOPLEFT", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    else
+      label:SetPoint("TOP", g, "TOPLEFT", (Point(k)), -PLOT_H - 2)
+    end
     label:SetText(date("%b %d", daily[k].start))
     label:Show()
   end
