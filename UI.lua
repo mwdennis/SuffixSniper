@@ -412,6 +412,74 @@ local function AsOfLines(tt, times)
     tt:AddDoubleLine("  " .. ns.CharLabel(char), date("%b %d %H:%M", times[char]), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
   end
 end
+-- A small bar chart in the Profit tooltip: profit per day for the last 7 days.
+local graph
+local GRAPH_W, GRAPH_H, LABEL_H = 210, 44, 12
+local function Graph()
+  if graph then return graph end
+  graph = CreateFrame("Frame", nil, GameTooltip)
+  graph:SetSize(GRAPH_W, GRAPH_H + LABEL_H)
+  graph.zero = graph:CreateTexture(nil, "ARTWORK")
+  graph.zero:SetColorTexture(0.8, 0.8, 0.8, 0.5)
+  graph.zero:SetHeight(1)
+  graph.bars, graph.labels = {}, {}
+  for k = 1, 7 do
+    graph.bars[k] = graph:CreateTexture(nil, "ARTWORK")
+    graph.labels[k] = graph:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  end
+  graph.top = graph:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  graph.top:SetPoint("TOPRIGHT", graph, "TOPRIGHT", 0, 0)
+  local function HideGraph() graph:Hide() end
+  GameTooltip:HookScript("OnHide", HideGraph)
+  GameTooltip:HookScript("OnTooltipCleared", HideGraph)
+  return graph
+end
+
+local function AddGraph(tt, daily)
+  if not daily or #daily == 0 then return end
+  local g = Graph()
+  -- Room for it: blank lines, then the chart drawn over them.
+  local first = tt:NumLines() + 1
+  for _ = 1, 4 do tt:AddLine(" ") end
+  tt:SetMinimumWidth(GRAPH_W + 20)
+  local anchor = _G[tt:GetName() .. "TextLeft" .. first]
+  if not anchor then return end
+  g:ClearAllPoints()
+  g:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -2)
+
+  local high, low = 0, 0
+  for _, d in ipairs(daily) do
+    high, low = math.max(high, d.profit), math.min(low, d.profit)
+  end
+  local span = (high - low) > 0 and (high - low) or 1
+  local zeroY = LABEL_H + GRAPH_H * (-low / span) -- from the bottom
+  g.zero:ClearAllPoints()
+  g.zero:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", 0, zeroY)
+  g.zero:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 0, zeroY)
+  local gap = 4
+  local w = (GRAPH_W - gap * 6) / 7
+  for k, d in ipairs(daily) do
+    local bar, label = g.bars[k], g.labels[k]
+    local h = math.max(1, GRAPH_H * math.abs(d.profit) / span)
+    local x = (k - 1) * (w + gap)
+    bar:ClearAllPoints()
+    bar:SetSize(w, h)
+    if d.profit >= 0 then
+      bar:SetColorTexture(0.25, 0.85, 0.25, 0.85)
+      bar:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", x, zeroY)
+    else
+      bar:SetColorTexture(0.9, 0.25, 0.25, 0.85)
+      bar:SetPoint("TOPLEFT", g, "BOTTOMLEFT", x, zeroY)
+    end
+    label:ClearAllPoints()
+    label:SetPoint("BOTTOM", g, "BOTTOMLEFT", x + w / 2, 0)
+    label:SetText(date("%a", d.start):sub(1, 2))
+    if k == #daily then label:SetTextColor(1, 0.82, 0) else label:SetTextColor(0.8, 0.8, 0.8) end
+  end
+  g.top:SetText("high " .. ns.Money(high))
+  g:Show()
+end
+
 local FOOTER_BOXES = {
   { text = function()
       local listed = ns.Ledger.Owned()
@@ -450,6 +518,7 @@ local FOOTER_BOXES = {
         tt:AddDoubleLine(("Average per day (%d day%s)"):format(st.days, st.days == 1 and "" or "s"),
           Signed(math.floor(st.all.profit / st.days + 0.5)), 1, 1, 1)
       end
+      AddGraph(tt, st.daily)
       tt:AddLine(" ")
       tt:AddDoubleLine("Sales", ns.Money(st.all.gross), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("AH cut", ns.Money(-st.all.cut), 1, 0.82, 0, 1, 1, 1)
